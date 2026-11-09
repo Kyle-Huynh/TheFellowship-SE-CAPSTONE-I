@@ -1,0 +1,23 @@
+# Local configuration and scraper state (never upload personal history).
+config.json
+seen.json
+deals_log.csv
+errors.log
+price-floors.json
+price-history.json
+
+# Rebuildable worktrees, dependencies, caches, and local environments.
+.worktrees/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+output/
+work/
+
+# Local editor/OS files.
+.env
+.env.*
+.DS_Store
+Thumbs.db

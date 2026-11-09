@@ -1,0 +1,106 @@
+{
+  "MarketingName": "Computers",
+  "TotalPages": 1,
+  "Items": [
+    {
+      "OfferId": "d3f1a2b4-1111-4a2b-9c3d-000000000001",
+      "Title": "Corsair RM1200x 1200W 80+ Gold Fully Modular PSU",
+      "Subtitle": null,
+      "Condition": null,
+      "Categories": [ "Computers", "Computer Parts" ],
+      "ForumUrl": "https://forums.woot.com/t/corsair-rm1200x/900001",
+      "IsFeatured": true,
+      "IsFulfilledByAmazon": false,
+      "IsWootOff": false,
+      "IsSoldOut": false,
+      "IsAvailableOnMobileAppOnly": false,
+      "ListPrice": {
+        "Minimum": 259.99,
+        "Maximum": 259.99
+      },
+      "SalePrice": {
+        "Minimum": 179.99,
+        "Maximum": 179.99
+      },
+      "Photo": "https://cdn.woot.com/images/rm1200x.jpg",
+      "StartDate": "2026-07-09T05:00:00+00:00",
+      "EndDate": "2026-07-11T05:00:00+00:00",
+      "Url": "https://www.woot.com/offers/corsair-rm1200x-1200w-psu"
+    },
+    {
+      "OfferId": "d3f1a2b4-2222-4a2b-9c3d-000000000002",
+      "Title": "Corsair Vengeance 32GB (2x16GB) DDR4-3200 Desktop Memory",
+      "Subtitle": null,
+      "Condition": null,
+      "Categories": [ "Computers", "Computer Parts" ],
+      "ForumUrl": "https://forums.woot.com/t/corsair-vengeance-32gb/900002",
+      "IsFeatured": false,
+      "IsFulfilledByAmazon": true,
+      "IsWootOff": false,
+      "IsSoldOut": false,
+      "IsAvailableOnMobileAppOnly": false,
+      "ListPrice": {
+        "Minimum": 109.99,
+        "Maximum": 109.99
+      },
+      "SalePrice": {
+        "Minimum": 74.99,
+        "Maximum": 74.99
+      },
+      "Photo": "https://cdn.woot.com/images/vengeance32gb.jpg",
+      "StartDate": "2026-07-09T05:00:00+00:00",
+      "EndDate": "2026-07-11T05:00:00+00:00",
+      "Url": "https://www.woot.com/offers/corsair-vengeance-32gb-ddr4"
+    },
+    {
+      "OfferId": "d3f1a2b4-3333-4a2b-9c3d-000000000003",
+      "Title": "ASUS TUF Gaming GeForce RTX 5070 Ti 16GB",
+      "Subtitle": null,
+      "Condition": null,
+      "Categories": [ "Computers", "Computer Parts" ],
+      "ForumUrl": "https://forums.woot.com/t/asus-tuf-rtx-5070-ti/900003",
+      "IsFeatured": true,
+      "IsFulfilledByAmazon": false,
+      "IsWootOff": false,
+      "IsSoldOut": false,
+      "IsAvailableOnMobileAppOnly": false,
+      "ListPrice": {
+        "Minimum": 899.99,
+        "Maximum": 899.99
+      },
+      "SalePrice": {
+        "Minimum": 799.99,
+        "Maximum": 799.99
+      },
+      "Photo": "https://cdn.woot.com/images/asustufrtx5070ti.jpg",
+      "StartDate": "2026-07-09T05:00:00+00:00",
+      "EndDate": "2026-07-11T05:00:00+00:00",
+      "Url": "https://www.woot.com/offers/asus-tuf-rtx-5070-ti-16gb"
+    },
+    {
+      "OfferId": "d3f1a2b4-4444-4a2b-9c3d-000000000004",
+      "Title": "Logitech G502 Hero Gaming Mouse",
+      "Subtitle": null,
+      "Condition": null,
+      "Categories": [ "Computers", "Accessories" ],
+      "ForumUrl": "https://forums.woot.com/t/logitech-g502/900004",
+      "IsFeatured": false,
+      "IsFulfilledByAmazon": true,
+      "IsWootOff": false,
+      "IsSoldOut": false,
+      "IsAvailableOnMobileAppOnly": false,
+      "ListPrice": {
+        "Minimum": 0,
+        "Maximum": 0
+      },
+      "SalePrice": {
+        "Minimum": 39.99,
+        "Maximum": 39.99
+      },
+      "Photo": "https://cdn.woot.com/images/g502.jpg",
+      "StartDate": "2026-07-09T05:00:00+00:00",
+      "EndDate": "2026-07-11T05:00:00+00:00",
+      "Url": "https://www.woot.com/offers/logitech-g502-hero"
+    }
+  ]
+}
