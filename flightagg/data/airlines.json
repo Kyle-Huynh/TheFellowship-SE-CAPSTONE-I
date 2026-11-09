@@ -1,0 +1,768 @@
+{
+"5J": {
+"aka": [
+"Cebu Pacific Air"
+],
+"name": "Cebu Pacific",
+"url": "https://www.cebupacificair.com"
+},
+"6E": {
+"name": "IndiGo",
+"url": "https://www.goindigo.in"
+},
+"7C": {
+"name": "Jeju Air",
+"url": "https://www.jejuair.net"
+},
+"A3": {
+"aka": [
+"Aegean"
+],
+"name": "Aegean Airlines",
+"url": "https://www.aegeanair.com"
+},
+"AA": {
+"aka": [
+"American",
+"American Air Lines"
+],
+"name": "American Airlines",
+"url": "https://www.aa.com"
+},
+"AC": {
+"name": "Air Canada",
+"url": "https://www.aircanada.com"
+},
+"AD": {
+"aka": [
+"Azul Brazilian Airlines"
+],
+"name": "Azul",
+"url": "https://www.voeazul.com.br"
+},
+"AF": {
+"name": "Air France",
+"url": "https://www.airfrance.com"
+},
+"AH": {
+"aka": [
+"Air Algérie"
+],
+"name": "Air Algerie",
+"url": "https://www.airalgerie.dz"
+},
+"AI": {
+"name": "Air India",
+"url": "https://www.airindia.com"
+},
+"AK": {
+"name": "AirAsia",
+"url": "https://www.airasia.com"
+},
+"AM": {
+"aka": [
+"Aeroméxico"
+],
+"name": "Aeromexico",
+"url": "https://www.aeromexico.com"
+},
+"AR": {
+"aka": [
+"Aerolíneas Argentinas"
+],
+"name": "Aerolineas Argentinas",
+"url": "https://www.aerolineas.com.ar"
+},
+"AS": {
+"aka": [
+"Alaska"
+],
+"name": "Alaska Airlines",
+"url": "https://www.alaskaair.com"
+},
+"AT": {
+"name": "Royal Air Maroc",
+"url": "https://www.royalairmaroc.com"
+},
+"AV": {
+"name": "Avianca",
+"url": "https://www.avianca.com"
+},
+"AY": {
+"name": "Finnair",
+"url": "https://www.finnair.com"
+},
+"AZ": {
+"aka": [
+"Alitalia"
+],
+"name": "ITA Airways",
+"url": "https://www.ita-airways.com"
+},
+"B6": {
+"aka": [
+"JetBlue Airways"
+],
+"name": "JetBlue",
+"url": "https://www.jetblue.com"
+},
+"BA": {
+"name": "British Airways",
+"url": "https://www.britishairways.com"
+},
+"BG": {
+"aka": [
+"Biman"
+],
+"name": "Biman Bangladesh Airlines",
+"url": "https://www.biman-airlines.com"
+},
+"BI": {
+"name": "Royal Brunei Airlines",
+"url": "https://www.flyroyalbrunei.com"
+},
+"BR": {
+"name": "EVA Air",
+"url": "https://www.evaair.com"
+},
+"BT": {
+"name": "airBaltic",
+"url": "https://www.airbaltic.com"
+},
+"BW": {
+"name": "Caribbean Airlines",
+"url": "https://www.caribbean-airlines.com"
+},
+"BY": {
+"name": "TUI Airways",
+"url": "https://www.tui.co.uk"
+},
+"CA": {
+"name": "Air China",
+"url": "https://www.airchina.com"
+},
+"CI": {
+"name": "China Airlines",
+"url": "https://www.china-airlines.com"
+},
+"CM": {
+"aka": [
+"Copa"
+],
+"name": "Copa Airlines",
+"url": "https://www.copaair.com"
+},
+"CX": {
+"name": "Cathay Pacific",
+"url": "https://www.cathaypacific.com"
+},
+"CZ": {
+"aka": [
+"China Southern"
+],
+"name": "China Southern Airlines",
+"url": "https://www.csair.com"
+},
+"D7": {
+"name": "AirAsia X",
+"url": "https://www.airasia.com"
+},
+"DE": {
+"name": "Condor",
+"url": "https://www.condor.com"
+},
+"DL": {
+"aka": [
+"Delta",
+"Delta Airlines"
+],
+"name": "Delta Air Lines",
+"url": "https://www.delta.com"
+},
+"DY": {
+"aka": [
+"Norwegian Air Shuttle"
+],
+"name": "Norwegian",
+"url": "https://www.norwegian.com"
+},
+"EI": {
+"name": "Aer Lingus",
+"url": "https://www.aerlingus.com"
+},
+"EK": {
+"name": "Emirates",
+"url": "https://www.emirates.com"
+},
+"ET": {
+"aka": [
+"Ethiopian"
+],
+"name": "Ethiopian Airlines",
+"url": "https://www.ethiopianairlines.com"
+},
+"EW": {
+"name": "Eurowings",
+"url": "https://www.eurowings.com"
+},
+"EY": {
+"aka": [
+"Etihad"
+],
+"name": "Etihad Airways",
+"url": "https://www.etihad.com"
+},
+"F8": {
+"aka": [
+"Flair"
+],
+"name": "Flair Airlines",
+"url": "https://www.flyflair.com"
+},
+"F9": {
+"aka": [
+"Frontier"
+],
+"name": "Frontier Airlines",
+"url": "https://www.flyfrontier.com"
+},
+"FD": {
+"name": "Thai AirAsia",
+"url": "https://www.airasia.com"
+},
+"FI": {
+"name": "Icelandair",
+"url": "https://www.icelandair.com"
+},
+"FJ": {
+"name": "Fiji Airways",
+"url": "https://www.fijiairways.com"
+},
+"FR": {
+"deeplink": "https://www.ryanair.com/gb/en/trip/flights/select?adults={passengers}&teens=0&children=0&infants=0&dateOut={date}&dateIn=&isConnectedFlight=false&isReturn=false&discount=0&promoCode=&originIata={origin}&destinationIata={dest}",
+"name": "Ryanair",
+"url": "https://www.ryanair.com"
+},
+"FZ": {
+"name": "flydubai",
+"url": "https://www.flydubai.com"
+},
+"G3": {
+"aka": [
+"Gol Linhas Aereas"
+],
+"name": "GOL",
+"url": "https://www.voegol.com.br"
+},
+"G4": {
+"aka": [
+"Allegiant"
+],
+"name": "Allegiant Air",
+"url": "https://www.allegiantair.com"
+},
+"G9": {
+"name": "Air Arabia",
+"url": "https://www.airarabia.com"
+},
+"GA": {
+"aka": [
+"Garuda"
+],
+"name": "Garuda Indonesia",
+"url": "https://www.garuda-indonesia.com"
+},
+"GF": {
+"name": "Gulf Air",
+"url": "https://www.gulfair.com"
+},
+"H2": {
+"name": "SKY Airline",
+"url": "https://www.skyairline.com"
+},
+"HA": {
+"aka": [
+"Hawaiian"
+],
+"name": "Hawaiian Airlines",
+"url": "https://www.hawaiianairlines.com"
+},
+"HU": {
+"aka": [
+"Hainan"
+],
+"name": "Hainan Airlines",
+"url": "https://www.hainanairlines.com"
+},
+"HV": {
+"name": "Transavia",
+"url": "https://www.transavia.com"
+},
+"HX": {
+"name": "Hong Kong Airlines",
+"url": "https://www.hongkongairlines.com"
+},
+"HY": {
+"name": "Uzbekistan Airways",
+"url": "https://www.uzairways.com"
+},
+"IB": {
+"name": "Iberia",
+"url": "https://www.iberia.com"
+},
+"IX": {
+"name": "Air India Express",
+"url": "https://www.airindiaexpress.com"
+},
+"J9": {
+"name": "Jazeera Airways",
+"url": "https://www.jazeeraairways.com"
+},
+"JA": {
+"name": "JetSMART",
+"url": "https://www.jetsmart.com"
+},
+"JL": {
+"aka": [
+"JAL"
+],
+"name": "Japan Airlines",
+"url": "https://www.jal.com"
+},
+"JQ": {
+"aka": [
+"Jetstar Airways"
+],
+"name": "Jetstar",
+"url": "https://www.jetstar.com"
+},
+"JT": {
+"name": "Lion Air",
+"url": "https://www.lionair.co.id"
+},
+"JU": {
+"name": "Air Serbia",
+"url": "https://www.airserbia.com"
+},
+"KC": {
+"name": "Air Astana",
+"url": "https://www.airastana.com"
+},
+"KE": {
+"name": "Korean Air",
+"url": "https://www.koreanair.com"
+},
+"KL": {
+"aka": [
+"KLM Royal Dutch Airlines"
+],
+"name": "KLM",
+"url": "https://www.klm.com"
+},
+"KM": {
+"name": "Air Malta",
+"url": "https://www.airmalta.com"
+},
+"KQ": {
+"name": "Kenya Airways",
+"url": "https://www.kenya-airways.com"
+},
+"KU": {
+"name": "Kuwait Airways",
+"url": "https://www.kuwaitairways.com"
+},
+"KX": {
+"name": "Cayman Airways",
+"url": "https://www.caymanairways.com"
+},
+"LA": {
+"aka": [
+"LATAM"
+],
+"name": "LATAM Airlines",
+"url": "https://www.latamairlines.com"
+},
+"LG": {
+"name": "Luxair",
+"url": "https://www.luxair.lu"
+},
+"LH": {
+"aka": [
+"Deutsche Lufthansa"
+],
+"name": "Lufthansa",
+"url": "https://www.lufthansa.com"
+},
+"LJ": {
+"name": "Jin Air",
+"url": "https://www.jinair.com"
+},
+"LO": {
+"aka": [
+"LOT"
+],
+"name": "LOT Polish Airlines",
+"url": "https://www.lot.com"
+},
+"LS": {
+"aka": [
+"Jet2.com"
+],
+"name": "Jet2",
+"url": "https://www.jet2.com"
+},
+"LX": {
+"aka": [
+"Swiss International Air Lines"
+],
+"name": "SWISS",
+"url": "https://www.swiss.com"
+},
+"LY": {
+"aka": [
+"EL AL Israel Airlines"
+],
+"name": "El Al",
+"url": "https://www.elal.com"
+},
+"ME": {
+"aka": [
+"MEA"
+],
+"name": "Middle East Airlines",
+"url": "https://www.mea.com.lb"
+},
+"MF": {
+"aka": [
+"Xiamen"
+],
+"name": "Xiamen Airlines",
+"url": "https://www.xiamenair.com"
+},
+"MH": {
+"name": "Malaysia Airlines",
+"url": "https://www.malaysiaairlines.com"
+},
+"MS": {
+"name": "EgyptAir",
+"url": "https://www.egyptair.com"
+},
+"MU": {
+"aka": [
+"China Eastern"
+],
+"name": "China Eastern Airlines",
+"url": "https://www.ceair.com"
+},
+"MX": {
+"aka": [
+"Breeze"
+],
+"name": "Breeze Airways",
+"url": "https://www.flybreeze.com"
+},
+"NH": {
+"aka": [
+"All Nippon Airways"
+],
+"name": "ANA",
+"url": "https://www.ana.co.jp"
+},
+"NK": {
+"aka": [
+"Spirit"
+],
+"name": "Spirit Airlines",
+"url": "https://www.spirit.com"
+},
+"NX": {
+"name": "Air Macau",
+"url": "https://www.airmacau.com.mo"
+},
+"NZ": {
+"name": "Air New Zealand",
+"url": "https://www.airnewzealand.com"
+},
+"OS": {
+"aka": [
+"Austrian"
+],
+"name": "Austrian Airlines",
+"url": "https://www.austrian.com"
+},
+"OU": {
+"name": "Croatia Airlines",
+"url": "https://www.croatiaairlines.com"
+},
+"OZ": {
+"aka": [
+"Asiana"
+],
+"name": "Asiana Airlines",
+"url": "https://www.flyasiana.com"
+},
+"PC": {
+"aka": [
+"Pegasus"
+],
+"name": "Pegasus Airlines",
+"url": "https://www.flypgs.com"
+},
+"PD": {
+"aka": [
+"Porter"
+],
+"name": "Porter Airlines",
+"url": "https://www.flyporter.com"
+},
+"PG": {
+"name": "Bangkok Airways",
+"url": "https://www.bangkokair.com"
+},
+"PK": {
+"aka": [
+"PIA"
+],
+"name": "Pakistan International Airlines",
+"url": "https://www.piac.com.pk"
+},
+"PR": {
+"name": "Philippine Airlines",
+"url": "https://www.philippineairlines.com"
+},
+"PS": {
+"name": "Ukraine International Airlines",
+"url": "https://www.flyuia.com"
+},
+"PX": {
+"name": "Air Niugini",
+"url": "https://www.airniugini.com.pg"
+},
+"QF": {
+"aka": [
+"Qantas Airways"
+],
+"name": "Qantas",
+"url": "https://www.qantas.com"
+},
+"QP": {
+"name": "Akasa Air",
+"url": "https://www.akasaair.com"
+},
+"QR": {
+"name": "Qatar Airways",
+"url": "https://www.qatarairways.com"
+},
+"RJ": {
+"name": "Royal Jordanian",
+"url": "https://www.rj.com"
+},
+"RO": {
+"name": "TAROM",
+"url": "https://www.tarom.ro"
+},
+"S7": {
+"name": "S7 Airlines",
+"url": "https://www.s7.ru"
+},
+"SA": {
+"name": "South African Airways",
+"url": "https://www.flysaa.com"
+},
+"SG": {
+"name": "SpiceJet",
+"url": "https://www.spicejet.com"
+},
+"SK": {
+"aka": [
+"Scandinavian Airlines"
+],
+"name": "SAS",
+"url": "https://www.flysas.com"
+},
+"SN": {
+"name": "Brussels Airlines",
+"url": "https://www.brusselsairlines.com"
+},
+"SQ": {
+"name": "Singapore Airlines",
+"url": "https://www.singaporeair.com"
+},
+"SU": {
+"name": "Aeroflot",
+"url": "https://www.aeroflot.com"
+},
+"SV": {
+"aka": [
+"Saudi Arabian Airlines"
+],
+"name": "Saudia",
+"url": "https://www.saudia.com"
+},
+"SY": {
+"aka": [
+"Sun Country"
+],
+"name": "Sun Country Airlines",
+"url": "https://www.suncountry.com"
+},
+"TG": {
+"aka": [
+"Thai"
+],
+"name": "Thai Airways",
+"url": "https://www.thaiairways.com"
+},
+"TK": {
+"name": "Turkish Airlines",
+"url": "https://www.turkishairlines.com"
+},
+"TN": {
+"name": "Air Tahiti Nui",
+"url": "https://www.airtahitinui.com"
+},
+"TO": {
+"name": "Transavia France",
+"url": "https://www.transavia.com"
+},
+"TP": {
+"aka": [
+"TAP Portugal",
+"TAP"
+],
+"name": "TAP Air Portugal",
+"url": "https://www.flytap.com"
+},
+"TR": {
+"name": "Scoot",
+"url": "https://www.flyscoot.com"
+},
+"TS": {
+"aka": [
+"Transat"
+],
+"name": "Air Transat",
+"url": "https://www.airtransat.com"
+},
+"TU": {
+"name": "Tunisair",
+"url": "https://www.tunisair.com"
+},
+"TW": {
+"aka": [
+"Tway Air"
+],
+"name": "T'way Air",
+"url": "https://www.twayair.com"
+},
+"U2": {
+"name": "easyJet",
+"url": "https://www.easyjet.com"
+},
+"UA": {
+"aka": [
+"United"
+],
+"deeplink": "https://www.united.com/en/us/fsr/choose-flights?f={origin}&t={dest}&d={date}&tt=1&sc=7&px={passengers}&taxng=1&clm=7&st=bestmatches",
+"name": "United Airlines",
+"url": "https://www.united.com"
+},
+"UL": {
+"name": "SriLankan Airlines",
+"url": "https://www.srilankan.com"
+},
+"UO": {
+"aka": [
+"Hong Kong Express"
+],
+"name": "HK Express",
+"url": "https://www.hkexpress.com"
+},
+"UX": {
+"name": "Air Europa",
+"url": "https://www.aireuropa.com"
+},
+"V7": {
+"name": "Volotea",
+"url": "https://www.volotea.com"
+},
+"VA": {
+"name": "Virgin Australia",
+"url": "https://www.virginaustralia.com"
+},
+"VB": {
+"aka": [
+"VivaAerobus"
+],
+"name": "Viva Aerobus",
+"url": "https://www.vivaaerobus.com"
+},
+"VJ": {
+"aka": [
+"Vietjet"
+],
+"name": "VietJet Air",
+"url": "https://www.vietjetair.com"
+},
+"VN": {
+"name": "Vietnam Airlines",
+"url": "https://www.vietnamairlines.com"
+},
+"VS": {
+"name": "Virgin Atlantic",
+"url": "https://www.virginatlantic.com"
+},
+"VY": {
+"name": "Vueling",
+"url": "https://www.vueling.com"
+},
+"W6": {
+"aka": [
+"Wizzair"
+],
+"name": "Wizz Air",
+"url": "https://www.wizzair.com"
+},
+"WB": {
+"name": "RwandAir",
+"url": "https://www.rwandair.com"
+},
+"WF": {
+"aka": [
+"Wideroe"
+],
+"name": "Widerøe",
+"url": "https://www.wideroe.no"
+},
+"WN": {
+"aka": [
+"Southwest"
+],
+"name": "Southwest Airlines",
+"url": "https://www.southwest.com"
+},
+"WS": {
+"name": "WestJet",
+"url": "https://www.westjet.com"
+},
+"WY": {
+"name": "Oman Air",
+"url": "https://www.omanair.com"
+},
+"X3": {
+"name": "TUIfly",
+"url": "https://www.tuifly.com"
+},
+"XQ": {
+"name": "SunExpress",
+"url": "https://www.sunexpress.com"
+},
+"XY": {
+"name": "flynas",
+"url": "https://www.flynas.com"
+},
+"Y4": {
+"name": "Volaris",
+"url": "https://www.volaris.com"
+}
+}

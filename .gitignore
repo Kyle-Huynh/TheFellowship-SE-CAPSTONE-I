@@ -1,10 +1,6 @@
-# Local configuration and scraper state (never upload personal history).
-config.json
-seen.json
-deals_log.csv
-errors.log
-price-floors.json
-price-history.json
+# Local config and state
+.env
+
 
 # Rebuildable worktrees, dependencies, caches, and local environments.
 .worktrees/
@@ -21,3 +17,12 @@ work/
 .env.*
 .DS_Store
 Thumbs.db
+
+# Flight aggregator local state.
+flights.db
+flights.db-*
+outbox.log
+.playwright-mcp/
+
+# Planning notes / reference images (not part of the app)
+tasks/
