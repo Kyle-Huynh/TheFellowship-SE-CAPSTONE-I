@@ -2,7 +2,7 @@
 import logging
 import threading
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 from .alerts import check_alerts
 from .collector import search_all
@@ -24,7 +24,7 @@ class Refresher:
         if not sources:
             log.info("refresh skipped: no source has quota left")
             return
-        today = datetime.fromtimestamp(self.clock(), timezone.utc).date()
+        today = datetime.fromtimestamp(self.clock()).date()  # local date, same as app.py
         conn = connect(self.db_path)
         try:
             rows = conn.execute("""SELECT DISTINCT origin, dest, cabin, date_from, date_to

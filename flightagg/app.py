@@ -1,4 +1,5 @@
 """Flask app factory and JSON API."""
+import hashlib
 import html
 import os
 import secrets
@@ -125,6 +126,10 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
         if conn is not None:
             conn.close()
 
+    def pw_stamp(user):
+        # changes with the password, so a reset also ends sessions that were already signed in
+        return hashlib.sha256(user["password_hash"].encode()).hexdigest()[:16]
+
     @app.before_request
     def load_user():
         # JSON-only writes + SameSite=Lax cookies are the CSRF defence.
@@ -132,7 +137,9 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
             raise ApiError(415, "Content-Type must be application/json")
         g.user = None
         if "uid" in session:
-            g.user = db().execute("SELECT * FROM users WHERE user_id=?", (session["uid"],)).fetchone()
+            user = db().execute("SELECT * FROM users WHERE user_id=?", (session["uid"],)).fetchone()
+            if user and session.get("pw") == pw_stamp(user):
+                g.user = user
 
     @app.errorhandler(ApiError)
     def on_api_error(e):
@@ -164,7 +171,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
     def register():
         d = body()
         user = auth.register(db(), d.get("email"), d.get("password"), d.get("name"), d.get("phone"), clock())
-        session["uid"] = user["user_id"]
+        session["uid"], session["pw"] = user["user_id"], pw_stamp(user)
         return jsonify(user=auth.public(user)), 201
 
     def limit_key(email):
@@ -180,7 +187,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
             raise ApiError(401, "invalid email or password")
         login_limit.clear(key)
         session.clear()
-        session["uid"] = user["user_id"]
+        session["uid"], session["pw"] = user["user_id"], pw_stamp(user)
         return jsonify(user=auth.public(user))
 
     @app.post("/api/logout")
