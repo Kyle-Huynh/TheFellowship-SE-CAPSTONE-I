@@ -29,6 +29,7 @@ class Refresher:
         try:
             rows = conn.execute("""SELECT DISTINCT origin, dest, cabin, date_from, date_to
                                    FROM saved_searches WHERE active=1""").fetchall()
+            found = []
             for r in rows:
                 try:
                     d0 = max(date.fromisoformat(r["date_from"]) if r["date_from"] else today, today)
@@ -36,10 +37,11 @@ class Refresher:
                     if d1 < d0:
                         continue  # search window is entirely in the past
                     q = SearchQuery(r["origin"], r["dest"], d0, d1, r["cabin"])
-                    flights, _ = search_all(conn, sources, q, now=self.clock, **self.opts)
-                    check_alerts(conn, flights, self.mailer, self.base_url, self.clock)
+                    found += search_all(conn, sources, q, now=self.clock, **self.opts)[0]
                 except Exception:
                     log.exception("refresh failed for %s-%s", r["origin"], r["dest"])
+            # once per cycle: overlapping date ranges must not email a route search twice
+            check_alerts(conn, found, self.mailer, self.base_url, self.clock)
         finally:
             conn.close()
 

@@ -65,9 +65,9 @@ All of these are environment variables (put them in `.env`):
 | Which sources run | `FLIGHTAGG_SOURCES` | `serpapi` if `SERPAPI_KEY` is set, else `demo` |
 | Max SerpAPI calls per month (safety stop) | `SERPAPI_MONTHLY_LIMIT` | 90 |
 | How long a SerpAPI result is reused | `SERPAPI_CACHE_MINUTES` | 360 |
-| How many dates of a window get searched | `SERPAPI_MAX_DATES` | 1 |
+| How many dates of a window get searched (your picked date first, then the nearest) | `SERPAPI_MAX_DATES` | 1 |
 | Keep logins across restarts | `SECRET_KEY` | random each start |
-| Link used inside emails | `BASE_URL` | the address you opened the app at (background alerts: http://127.0.0.1:PORT) |
+| Link used inside emails; an `https://` address also marks the sign-in cookie Secure | `BASE_URL` | the address you opened the app at (background alerts: http://127.0.0.1:PORT) |
 
 Every new route + date + cabin + traveler count costs one SerpAPI search, and a round trip costs two
 (repeats inside the cache window are free). The "Book with" popup on a flight costs one extra search,
@@ -92,25 +92,26 @@ No network or keys needed. If you're on a machine with the `rtk` hook and it pri
 
 ## Known rough edges / TODO
 
-- **Real database.** It's SQLite (`flights.db`) for now. All the SQL lives in `flightagg/db.py` and a few
-  other modules, so moving to Postgres or similar is mostly there. Needs real migrations too.
-- With SerpAPI, a flexible (+/- 3 days) search only looks up the first date of the window (3 days before
-  the one you picked) because of the quota. A tracked route's date range is likewise only auto-checked on
-  its earliest date. `SERPAPI_MAX_DATES` raises this.
-- Round trips are priced as two one-way fares, so a round-trip alert compares one direction's price, not
-  the total.
-- A route alert can send a separate email for every matching flight.
+- With SerpAPI, a flexible (+/- 3 days) search only looks up the date you picked because of the quota. A
+  tracked route's date range is only auto-checked on its earliest date. `SERPAPI_MAX_DATES` raises this.
+- Round trips are priced as two one-way fares, and an alert watches one direction: tracking a leg of a
+  round trip follows that leg's price per traveler, not the round-trip total.
 - If an airline changes a departure time, tracking of that one flight stops.
-- A later price refresh can overwrite an admin's carry-on, cancellation, pet and link edits.
-- Flight durations are a bit off since SerpAPI gives local times with no timezone.
+- A route alert only repeats when the price drops below the last one sent, while that flight is still
+  upcoming. If its price goes back up, or an admin deletes a bad price record instead of removing the
+  listing, the route stays quiet until something is cheaper still.
+- The login limit is kept in memory per email and IP. Behind a tunnel or proxy everyone shares one IP, so
+  someone could lock another person's account for 15 minutes.
+- Price history saved before December 8, 2026 from searches with 2+ travelers holds the total price, not
+  the per-traveler price. Delete `flights.db` to start clean.
 - Policies (carry-on, cancellation, pets) are mostly "unavailable" with SerpAPI data.
 - "Go to provider" on live flights opens a "Book with" list (airlines and travel sellers) plus the airline
   website. The airline link is its home page; only United and Ryanair have a real search deep link so far
   (add more in `flightagg/data/airlines.json`), and unknown airlines fall back to Google Flights. The
-  "Book with" list has no automated test, check it with real data.
+  "Book with" list has no automated test; it has been checked with live data, including that its prices
+  for 2 travelers are the total for both.
 - The automated tests cover only the document's test cases: nothing tests the SerpAPI source, the
   collector's retries and time budget, the background refresher or airport name matching.
-- No rate limiting on login / password reset yet, and the session cookie isn't marked Secure.
 - FX rates are a hard-coded table, not live.
 - Airline logos are hot-linked from Google/SerpAPI. Could cache them on our side.
 - Frontend wasn't tested on real touch devices or with a screen reader.

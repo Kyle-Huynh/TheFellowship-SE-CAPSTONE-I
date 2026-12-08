@@ -56,6 +56,12 @@ def code_from_name(name):
     return _FULL.get(_norm(name)) or _SHORT.get(_norm(name, strip=True))
 
 
+def same_airline(a, b):
+    """Whether two names mean the same carrier: 'American' and 'American Airlines' do."""
+    code = code_from_name(a)
+    return str(a).strip().casefold() == str(b).strip().casefold() or bool(code and code == code_from_name(b))
+
+
 @lru_cache(maxsize=4096)
 def resolve_iata(flight_num, airline=None):
     """Carrier code for a flight. A known prefix wins, then the airline name, then an unlisted prefix."""

@@ -297,13 +297,14 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 12px; min-width: 
 .tbl td .sub-line { color: var(--ink-3); font-size: 10.5px; margin-top: 2px; }
 .tbl .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .tbl tr.expand > td { background: var(--sage-bg); }
+.tbl tr.expand > td > * { position: sticky; left: 14px; display: inline-grid; max-width: calc(100vw - 64px); } /* stays on screen when the table is scrolled sideways */
 .pill { display: inline-block; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: #efefed; color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; }
 .pill.open { background: var(--warn-bg); color: var(--warn); }
 .pill.removed { background: var(--bad-bg); color: var(--bad); }
 .pill.dismissed { background: #efefed; }
 .pill.ok { background: var(--ok-bg); color: var(--ok); }
 .rec-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
-.rec-list li { display: flex; align-items: center; gap: 12px; font-size: 11.5px; }
+.rec-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; font-size: 11.5px; }
 .rec-list li span:first-child { min-width: 110px; color: var(--ink-3); }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
 .sel { appearance: none; -webkit-appearance: none; border: 1px solid var(--line-2); background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%237a858d' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 10px center no-repeat; border-radius: 10px; padding: 8px 28px 8px 12px; font-size: 12px; font-weight: 600; }
@@ -447,7 +448,8 @@ select.inp { appearance: none; -webkit-appearance: none; background: #fff url("d
 .bk-main { min-width: 0; display: grid; gap: 2px; }
 .bk-main b { font-size: 13px; overflow-wrap: anywhere; }
 .bk-sub { font-size: 11px; color: var(--ink-3); overflow-wrap: anywhere; }
-.bk-price { font-weight: 800; font-size: 14px; }
+.bk-price { font-weight: 800; font-size: 14px; text-align: right; }
+.bk-price small { display: block; font-weight: 600; font-size: 9.5px; color: var(--ink-3); }
 .bk-tag { justify-self: start; font-size: 9.5px; font-weight: 800; color: var(--ok); background: var(--ok-bg); border-radius: 6px; padding: 2px 6px; }
 .book-row .btn { height: 34px; min-width: 76px; }
 .book-note { font-size: 11.5px; color: var(--ink-3); margin-top: 12px; }
@@ -475,6 +477,7 @@ select.inp { appearance: none; -webkit-appearance: none; background: #fff url("d
 .empty-acts { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .s-watch { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; font-size: 11.5px; color: var(--ink-2); }
 .s-watch b { color: var(--ink); font-size: 12.5px; }
+.s-watch b.s-gone { flex-basis: 100%; color: var(--bad); font-size: 11.5px; }
 .pill.one { background: var(--coral-soft); color: var(--coral-ink); }
 .pill.route { background: var(--mint-bg); color: var(--mint); }
 @media (max-width: 680px) {

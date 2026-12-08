@@ -5,7 +5,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from copy import deepcopy
 from dataclasses import replace
-from datetime import timedelta
 
 from . import fx
 from .airlines import safe_http_url
@@ -16,9 +15,10 @@ log = logging.getLogger(__name__)
 
 def _fetch(source, q, retries, backoff, cancel=None):
     """One source, one query: 1 try + up to `retries` retries. `cancel` ends the retries once the search has answered."""
-    cap = getattr(source, "max_dates", None)  # quota-limited sources only see the first N dates
+    cap = getattr(source, "max_dates", None)  # quota-limited sources only see N dates (see SearchQuery.dates)
     if cap and (q.date_to - q.date_from).days + 1 > cap:
-        q = replace(q, date_to=q.date_from + timedelta(days=cap - 1))
+        days = q.dates(cap)
+        q = replace(q, date_from=min(days), date_to=max(days))
     cancel = cancel or threading.Event()
     for i in range(retries + 1):
         try:
@@ -59,6 +59,8 @@ def _clean(source, raws, q):
         logo = raw.airline_logo
         raw.airline_logo = logo if isinstance(logo, str) and logo.startswith("https://") else None
         raw.booking_token = raw.booking_token if isinstance(raw.booking_token, str) and raw.booking_token else None
+        minutes = raw.duration_min
+        raw.duration_min = minutes if type(minutes) is int and 0 < minutes < 100_000 else None
         good.append((raw, cents))
     return good, dropped
 
@@ -66,17 +68,21 @@ def _clean(source, raws, q):
 def _save(conn, raw, cents, now):
     conn.execute(
         """INSERT INTO flights(flight_num, airline, origin, dest, d_ts, a_ts, stops, cabin,
-                               carry_on, cancellation, pets, url, airline_logo, booking_token)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                               carry_on, cancellation, pets, url, airline_logo, booking_token, duration_min)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(flight_num, origin, dest, d_ts, cabin) DO UPDATE SET
-             url=COALESCE(NULLIF(excluded.url, ''), url),
+             url=CASE WHEN instr(admin_edited, 'url') THEN url ELSE COALESCE(NULLIF(excluded.url, ''), url) END,
              airline_logo=COALESCE(excluded.airline_logo, airline_logo),
              booking_token=COALESCE(excluded.booking_token, booking_token),
-             carry_on=COALESCE(excluded.carry_on, carry_on),
-             cancellation=COALESCE(excluded.cancellation, cancellation),
-             pets=COALESCE(excluded.pets, pets)""",
+             duration_min=COALESCE(excluded.duration_min, duration_min),
+             carry_on=CASE WHEN instr(admin_edited, 'carry_on') THEN carry_on
+                           ELSE COALESCE(excluded.carry_on, carry_on) END,
+             cancellation=CASE WHEN instr(admin_edited, 'cancellation') THEN cancellation
+                               ELSE COALESCE(excluded.cancellation, cancellation) END,
+             pets=CASE WHEN instr(admin_edited, 'pets') THEN pets ELSE COALESCE(excluded.pets, pets) END""",
         (raw.flight_num, raw.airline, raw.origin, raw.dest, raw.d_ts, raw.a_ts, raw.stops,
-         raw.cabin, raw.carry_on, raw.cancellation, raw.pets, raw.url, raw.airline_logo, raw.booking_token))
+         raw.cabin, raw.carry_on, raw.cancellation, raw.pets, raw.url, raw.airline_logo, raw.booking_token,
+         raw.duration_min))
     row = conn.execute(
         "SELECT * FROM flights WHERE flight_num=? AND origin=? AND dest=? AND d_ts=? AND cabin=?",
         (raw.flight_num, raw.origin, raw.dest, raw.d_ts, raw.cabin)).fetchone()

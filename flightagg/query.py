@@ -58,7 +58,7 @@ def parse_search(args, today):
     except airports.AirportError as e:
         raise BadRequest(str(e))
     if origin == dest:
-        raise BadRequest("origin and dest must differ")
+        raise BadRequest("Origin and destination must be different airports.")
     cabin = (args.get("cabin") or "economy").lower()
     if cabin not in CABINS:
         raise BadRequest(f"cabin must be one of {', '.join(CABINS)}")
@@ -71,21 +71,21 @@ def parse_search(args, today):
     if args.get("date"):
         day = _date(args["date"], "date")
         if day < today:
-            raise BadRequest("departure date is in the past")
+            raise BadRequest("The departure date is in the past.")
         d0, d1 = max(day - timedelta(days=flex), today), day + timedelta(days=flex)
     else:
-        d0, d1 = today, today + timedelta(days=13)
-    q = SearchQuery(origin, dest, d0, d1, cabin, passengers)
+        day, d0, d1 = None, today, today + timedelta(days=13)
+    q = SearchQuery(origin, dest, d0, d1, cabin, passengers, day)
 
     return_q = None
     if trip == "round":
         if not args.get("return_date"):
-            raise BadRequest("return_date is required for round trips")
+            raise BadRequest("Choose a return date for a round trip.")
         back = _date(args["return_date"], "return_date")
-        if back < (day if args.get("date") else today):
-            raise BadRequest("return_date is before departure")
+        if back < (day or today):
+            raise BadRequest("The return date is before the departure date.")
         return_q = SearchQuery(dest, origin, max(back - timedelta(days=flex), d0), back + timedelta(days=flex),
-                               cabin, passengers)
+                               cabin, passengers, back)
 
     currency = (args.get("currency") or "USD").upper()
     if currency not in fx.RATES:
@@ -134,7 +134,7 @@ def apply_filters(flights, p):
 
 
 def _duration(f):
-    return (f["a_ts"] - f["d_ts"]) // 60
+    return f.get("duration_min") or (f["a_ts"] - f["d_ts"]) // 60
 
 
 def sort_flights(flights, sort, desc):

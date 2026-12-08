@@ -57,8 +57,8 @@ def parse_itinerary(it, cabin, url, passengers=1):
     """
     segs = it["flights"]
     first, last = segs[0], segs[-1]
-    # SerpAPI gives local airport times with no timezone, so durations from these are a bit off.
-    # Fix by looking up each airport's tz offset (we already have lat/lon in airports.json).
+    # SerpAPI gives local airport times with no timezone: d_ts/a_ts are for display only,
+    # the real trip length is total_duration (minutes).
     d_ts = _ts(first["departure_airport"]["time"])
     a_ts = _ts(last["arrival_airport"]["time"])
     if a_ts <= d_ts and it.get("total_duration"):  # local clocks can't show date-line crossings
@@ -72,8 +72,9 @@ def parse_itinerary(it, cabin, url, passengers=1):
     day = datetime.fromtimestamp(d_ts, timezone.utc).date().isoformat()
     return RawFlight(
         flight_num=flight_num, airline=str(first["airline"]), origin=origin, dest=dest,
-        d_ts=d_ts, a_ts=a_ts, price=float(it["price"]), currency="USD",
-        stops=stops, cabin=cabin, website="serpapi",
+        # SerpAPI's price is the total for all adults (checked live); the app stores and shows per traveler
+        d_ts=d_ts, a_ts=a_ts, price=round(float(it["price"]) / max(1, passengers), 2), currency="USD",
+        stops=stops, cabin=cabin, website="serpapi", duration_min=it.get("total_duration"),
         url=airlines.booking_url(iata, origin, dest, day, passengers) or url,
         airline_logo=_https(first.get("airline_logo") or it.get("airline_logo")),
         booking_token=str(it["booking_token"]) if it.get("booking_token") else None, **_policies(exts))

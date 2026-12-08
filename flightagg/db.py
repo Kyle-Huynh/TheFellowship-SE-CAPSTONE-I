@@ -2,9 +2,6 @@
 
 All SQL lives in this module plus the collector/alerts/auth/app modules; a
 database swap touches `connect`, `SCHEMA` and `ApiStore` here.
-
-TODO: SQLite is just for getting going. Move to a real DB (Postgres probably) before launch,
-and swap the hand-rolled `migrate` for proper migrations (alembic or similar).
 """
 import sqlite3
 import threading
@@ -36,6 +33,8 @@ CREATE TABLE IF NOT EXISTS flights(
   url TEXT NOT NULL DEFAULT '',
   hidden INTEGER NOT NULL DEFAULT 0,
   airline_logo TEXT, booking_token TEXT,
+  duration_min INTEGER,                  -- NULL: use a_ts - d_ts
+  admin_edited TEXT NOT NULL DEFAULT '', -- comma list of fields a price refresh must leave alone
   UNIQUE(flight_num, origin, dest, d_ts, cabin));
 CREATE INDEX IF NOT EXISTS ix_flights_route ON flights(origin, dest, d_ts);
 CREATE TABLE IF NOT EXISTS price_records(
@@ -82,7 +81,8 @@ CREATE TABLE IF NOT EXISTS api_usage(
 
 # columns added after the first release: (table, column, definition); applied to existing databases
 MIGRATIONS = [("flights", "airline_logo", "TEXT"), ("flights", "booking_token", "TEXT"),
-              ("saved_searches", "flight_id", "INTEGER REFERENCES flights(flight_id) ON DELETE CASCADE")]
+              ("saved_searches", "flight_id", "INTEGER REFERENCES flights(flight_id) ON DELETE CASCADE"),
+              ("flights", "duration_min", "INTEGER"), ("flights", "admin_edited", "TEXT NOT NULL DEFAULT ''")]
 
 
 def connect(path):

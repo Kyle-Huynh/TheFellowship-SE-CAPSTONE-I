@@ -1,7 +1,9 @@
 """Accounts, password hashing and password reset (all take an open sqlite conn)."""
 import hashlib
+import math
 import re
 import secrets
+import threading
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -15,6 +17,30 @@ class AuthError(Exception):
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
+
+
+class RateLimiter:
+    """At most `limit` attempts per key within `window` seconds. In memory: per process, empty after a restart."""
+
+    def __init__(self, limit, window, clock):
+        self.limit, self.window, self.clock = limit, window, clock
+        self._hits, self._lock = {}, threading.Lock()
+
+    def hit(self, key):
+        """Count one attempt, or raise a 429 AuthError. Counting up front keeps parallel requests under the limit."""
+        with self._lock:
+            now = self.clock()
+            if len(self._hits) > 1000:  # forget idle keys so made-up emails cannot grow memory forever
+                self._hits = {k: v for k, v in self._hits.items() if now - v[-1] < self.window}
+            recent = [t for t in self._hits.get(key, ()) if now - t < self.window]
+            if len(recent) >= self.limit:
+                wait = math.ceil((recent[0] + self.window - now) / 60)
+                raise AuthError(f"too many attempts, try again in {wait} minute{'s' if wait > 1 else ''}", 429)
+            self._hits[key] = recent + [now]
+
+    def clear(self, key):
+        with self._lock:
+            self._hits.pop(key, None)
 
 
 def _check_password(password):

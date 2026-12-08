@@ -22,6 +22,13 @@ from .sources import SourceError, enabled_sources
 EDITABLE = {"airline": str, "stops": int, "carry_on": str,
             "cancellation": str, "pets": str, "url": str, "hidden": int}
 NOT_NULL = {"airline", "stops", "url", "hidden"}  # NOT NULL columns in the schema
+BAD_EDIT = {"airline": "The airline name cannot be blank.",
+            "stops": "Stops must be a whole number from 0 to 5.",
+            "carry_on": "Carry-on details must be text.",
+            "cancellation": "Cancellation details must be text.",
+            "pets": "Pet details must be text.",
+            "url": "The provider link must be a web address starting with http:// or https:// (or left blank).",
+            "hidden": "Hidden must be on or off."}
 
 
 class ApiError(Exception):
@@ -49,6 +56,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
     env = os.environ if env is None else env
     app = Flask(__name__)
     app.config.update(TESTING=testing, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SECURE=(env.get("BASE_URL") or "").lower().startswith("https:"),
                       SECRET_KEY=secret_key or env.get("SECRET_KEY") or secrets.token_hex(32))
     sources = enabled_sources(env, db_path) if sources is None else sources
     mailer = mailer or Mailer(env)
@@ -63,6 +71,8 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
     alert_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="alerts") if async_alerts else None
     app.extensions["flightagg"] = {"sources": sources, "mailer": mailer, "db_path": db_path,
                                    "result_cache": result_cache, "alert_pool": alert_pool}
+    login_limit = auth.RateLimiter(5, 15 * 60, clock)  # failed sign-ins per email + IP
+    reset_limit = auth.RateLimiter(3, 60 * 60, clock)  # reset requests per email + IP
 
     init_db(db_path)
     if env.get("ADMIN_EMAIL") and env.get("ADMIN_PASSWORD"):
@@ -81,7 +91,8 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
         return (env.get("BASE_URL") or request.host_url).rstrip("/")
 
     def today():
-        return datetime.fromtimestamp(clock(), timezone.utc).date()
+        # the computer's local date, same as the page shows (UTC would call tonight "past" in US evenings)
+        return datetime.fromtimestamp(clock()).date()
 
     def body():
         data = request.get_json(silent=True)
@@ -95,7 +106,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
         @wraps(fn)
         def wrapper(*a, **kw):
             if g.user is None:
-                raise ApiError(401, "login required")
+                raise ApiError(401, "Please sign in to continue.")
             return fn(*a, **kw)
         return wrapper
 
@@ -104,7 +115,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
         @wraps(fn)
         def wrapper(*a, **kw):
             if g.user["role"] != "admin":
-                raise ApiError(403, "admin only")
+                raise ApiError(403, "Only an administrator can do that.")
             return fn(*a, **kw)
         return wrapper
 
@@ -156,14 +167,18 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
         session["uid"] = user["user_id"]
         return jsonify(user=auth.public(user)), 201
 
-    # TODO: no rate limiting on login / password reset yet; add it (flask-limiter) before real users.
-    # Also set SESSION_COOKIE_SECURE once this is served over https.
+    def limit_key(email):
+        return str(email or "").strip().lower()[:254], request.remote_addr
+
     @app.post("/api/login")
     def login():
         d = body()
+        key = limit_key(d.get("email"))
+        login_limit.hit(key)
         user = auth.authenticate(db(), d.get("email"), d.get("password"))
         if not user:
             raise ApiError(401, "invalid email or password")
+        login_limit.clear(key)
         session.clear()
         session["uid"] = user["user_id"]
         return jsonify(user=auth.public(user))
@@ -179,7 +194,9 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
 
     @app.post("/api/password-reset/request")
     def reset_request():
-        found = auth.create_reset(db(), body().get("email"), clock())
+        email = body().get("email")
+        reset_limit.hit(limit_key(email))  # counted whether or not the account exists
+        found = auth.create_reset(db(), email, clock())
         if found:  # same response either way so emails cannot be enumerated
             user, token = found
             try:
@@ -272,7 +289,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
     def visible_flight(fid):
         row = db().execute("SELECT * FROM flights WHERE flight_id=? AND hidden=0", (fid,)).fetchone()
         if not row:
-            raise ApiError(404, "flight not found")
+            raise ApiError(404, "That flight is no longer available.")
         return row
 
     def booking_for(f, passengers):
@@ -309,13 +326,18 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
     @login_required
     def booking(fid):
         f, n = visible_flight(fid), passengers_arg()
+        currency = (request.args.get("currency") or "USD").upper()
+        if currency not in fx.RATES:
+            raise BadRequest(f"currency must be one of {', '.join(fx.RATES)}")
         opts, reason = booking_for(f, n)
         if not opts:
             return jsonify(airline_fallback(f, n, reason))
         out = []
         for i, o in enumerate(opts):
             post = o["method"] == "POST"
-            out.append({"provider": o["provider"], "price": o["price"], "method": o["method"],
+            # offers are fetched in USD and cover all n travelers
+            price = None if o["price"] is None else round(fx.convert(o["price"], "USD", currency), 2)
+            out.append({"provider": o["provider"], "price": price, "currency": currency, "method": o["method"],
                         "post_data": o["post_data"] if post else None,
                         "url": f"/api/flights/{fid}/booking/go?option={i}&passengers={n}" if post else o["url"]})
         return jsonify(flight_id=fid, available=True, source="serpapi", reason=None, options=out)
@@ -352,7 +374,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
         except ValueError:
             raise BadRequest("days must be an integer")
         if not db().execute("SELECT 1 FROM flights WHERE flight_id=? AND hidden=0", (fid,)).fetchone():
-            raise ApiError(404, "flight not found")
+            raise ApiError(404, "That flight is no longer available.")
         rows = db().execute("SELECT * FROM price_records WHERE flight_id=? AND ts>=? ORDER BY ts",
                             (fid, clock() - days * 86400)).fetchall()
         points = [{"rec_id": r["rec_id"], "ts": r["ts"], "price": r["price_cents"] / 100,
@@ -365,17 +387,22 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
 
     # ---- saved searches / alerts ----------------------------------------
     def search_json(r):
-        f = db().execute("SELECT airline, flight_num, d_ts FROM flights WHERE flight_id=?",
+        f = db().execute("SELECT airline, flight_num, d_ts, hidden FROM flights WHERE flight_id=?",
                          (r["flight_id"],)).fetchone()
         return {"search_id": r["search_id"], "origin": r["origin"], "dest": r["dest"],
                 "flight_id": r["flight_id"],
                 "flight": {"airline": f["airline"], "flight_num": f["flight_num"],
-                           "departure": iso(f["d_ts"])} if f else None,
+                           "departure": iso(f["d_ts"]), "available": not f["hidden"]} if f else None,
                 "origin_airport": airports.get(r["origin"]), "dest_airport": airports.get(r["dest"]),
                 "date_from": r["date_from"], "date_to": r["date_to"],
                 "max_price": r["max_price_cents"] / 100, "airline": r["airline"],
                 "max_stops": r["max_stops"], "cabin": r["cabin"], "passengers": r["passengers"],
-                "trip_type": r["trip_type"], "active": bool(r["active"])}
+                "trip_type": "oneway", "active": bool(r["active"])}  # alerts watch one direction only
+
+    def known_airline(name):
+        """A carrier in our airline list, or one that has appeared in search results."""
+        return bool(airlines.code_from_name(name)) or any(
+            airlines.same_airline(name, r[0]) for r in db().execute("SELECT DISTINCT airline FROM flights"))
 
     @app.post("/api/saved-searches")
     @login_required
@@ -386,10 +413,10 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
             if not isinstance(fid, int) or isinstance(fid, bool):
                 raise ApiError(400, "flight_id must be an integer")
             if not 0 < fid < 2 ** 63:  # outside SQLite's integer range
-                raise ApiError(404, "flight not found")
+                raise ApiError(404, "That flight is no longer available.")
             f = visible_flight(fid)
             day = datetime.fromtimestamp(f["d_ts"], timezone.utc).date().isoformat()
-            d = {"max_price": d.get("max_price"), "passengers": d.get("passengers"), "trip_type": d.get("trip_type"),
+            d = {"max_price": d.get("max_price"), "passengers": d.get("passengers"),
                  "origin": f["origin"], "dest": f["dest"], "date_from": day, "date_to": day, "cabin": f["cabin"]}
             origin, dest = f["origin"], f["dest"]
         else:
@@ -399,38 +426,44 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
             except airports.AirportError as e:
                 raise ApiError(400, str(e))
             if origin == dest:
-                raise ApiError(400, "origin and dest must differ")
+                raise ApiError(400, "Origin and destination must be different airports.")
         try:
             max_price = float(d.get("max_price"))
             if not 0 < max_price < 1e7:
                 raise ValueError
         except (TypeError, ValueError):
-            raise ApiError(400, "max_price (USD, > 0) is required")
+            raise ApiError(400, "Enter a target price in US dollars that is above 0 and below 10,000,000.")
         dates = {}
         for k in ("date_from", "date_to"):
             if d.get(k):
                 try:
                     dates[k] = datetime.strptime(d[k], "%Y-%m-%d").date().isoformat()  # zero-padded: compared as text
                 except (TypeError, ValueError):
-                    raise ApiError(400, f"{k} must be YYYY-MM-DD")
+                    raise ApiError(400, f"Enter the {'earliest' if k == 'date_from' else 'latest'} date as YYYY-MM-DD.")
         if len(dates) == 2 and dates["date_from"] > dates["date_to"]:
-            raise ApiError(400, "date_from must not be later than date_to")
+            raise ApiError(400, "The latest date must be on or after the earliest date.")
+        if dates.get("date_to") and dates["date_to"] < today().isoformat():
+            raise ApiError(400, "That flight has already departed, so it cannot be tracked." if fid is not None else
+                           "The latest date is in the past, so this alert could never fire. Pick today or later.")
+        airline = str(d.get("airline") or "").strip() or None
+        if airline and not known_airline(airline):
+            raise ApiError(400, f"We don't know an airline called '{airline[:80]}'. "
+                                "Use the name shown in search results, or leave it blank.")
         cabin = str(d.get("cabin") or "economy").lower()
         max_stops = d.get("max_stops")
         try:
             passengers = max(1, min(int(d.get("passengers") or 1), 9))
         except (TypeError, ValueError):
-            raise ApiError(400, "passengers must be an integer")
+            raise ApiError(400, "Choose between 1 and 9 travelers.")
         if cabin not in CABINS or (max_stops is not None and (not isinstance(max_stops, int) or not 0 <= max_stops <= 5)):
-            raise ApiError(400, "invalid cabin or max_stops")
+            raise ApiError(400, "Choose a cabin and a number of stops from the list.")
         cur = db().execute(
             """INSERT INTO saved_searches(user_id, origin, dest, date_from, date_to, max_price_cents, airline,
                                           max_stops, cabin, passengers, trip_type, unsub_token, created_ts, flight_id)
                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (g.user["user_id"], origin, dest, dates.get("date_from"), dates.get("date_to"),
-             round(max_price * 100), d.get("airline") or None, max_stops, cabin,
-             passengers,
-             "round" if d.get("trip_type") == "round" else "oneway", secrets.token_urlsafe(24), int(clock()), fid))
+             round(max_price * 100), airline, max_stops, cabin,
+             passengers, "oneway", secrets.token_urlsafe(24), int(clock()), fid))
         db().commit()
         row = db().execute("SELECT * FROM saved_searches WHERE search_id=?", (cur.lastrowid,)).fetchone()
         return jsonify(search=search_json(row)), 201
@@ -439,7 +472,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
         row = db().execute("SELECT * FROM saved_searches WHERE search_id=? AND user_id=?",
                            (sid, g.user["user_id"])).fetchone()
         if not row:
-            raise ApiError(404, "saved search not found")
+            raise ApiError(404, "That saved search no longer exists.")
         return row
 
     @app.get("/api/saved-searches")
@@ -486,12 +519,15 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
             raise ApiError(400, "flight_id is required")
         if not db().execute("SELECT 1 FROM flights WHERE flight_id=?", (fid,)).fetchone():
             raise ApiError(404, "flight not found")
+        reason = str(d.get("reason") or "").strip()[:500]
+        if not reason:
+            raise ApiError(400, "Choose a reason or describe the problem before submitting.")
         dup = db().execute("SELECT report_id FROM reports WHERE flight_id=? AND user_id=? AND status='open'",
                            (fid, g.user["user_id"])).fetchone()
         if dup:
             return jsonify(report_id=dup["report_id"], duplicate=True)
         cur = db().execute("INSERT INTO reports(flight_id, user_id, reason, ts) VALUES(?,?,?,?)",
-                           (fid, g.user["user_id"], str(d.get("reason") or "")[:500], int(clock())))
+                           (fid, g.user["user_id"], reason, int(clock())))
         db().commit()
         return jsonify(report_id=cur.lastrowid), 201
 
@@ -511,7 +547,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
         cur = db().execute("DELETE FROM price_records WHERE rec_id=?", (rid,))
         db().commit()
         if not cur.rowcount:
-            raise ApiError(404, "price record not found")
+            raise ApiError(404, "That price record has already been deleted.")
         return jsonify(ok=True)
 
     def get_flight(fid):
@@ -523,7 +559,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
     @app.patch("/api/admin/flights/<int:fid>")
     @admin_required
     def admin_edit_flight(fid):
-        get_flight(fid)
+        edited = set(get_flight(fid)["admin_edited"].split(",")) - {""}
         d = body()
         updates = {}
         for k, v in d.items():
@@ -531,15 +567,19 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
                 raise ApiError(400, f"field not editable: {k}")
             if v is None:
                 if k in NOT_NULL:
-                    raise ApiError(400, f"{k} is required")
+                    raise ApiError(400, BAD_EDIT[k])
             elif not isinstance(v, EDITABLE[k]) or isinstance(v, bool):
-                raise ApiError(400, f"invalid value for {k}")
+                raise ApiError(400, BAD_EDIT[k])
             elif k == "airline" and not v.strip():  # a blank url is fine: "no link"
-                raise ApiError(400, f"{k} is required")
+                raise ApiError(400, BAD_EDIT[k])
+            elif k == "url" and v.strip() and not airlines.safe_http_url(v):
+                raise ApiError(400, BAD_EDIT[k])
             updates[k] = v
-        if updates.get("hidden", 0) not in (0, 1) or not 0 <= updates.get("stops", 0) <= 5:
-            raise ApiError(400, "invalid hidden or stops")
+        for k, ok in (("hidden", updates.get("hidden", 0) in (0, 1)), ("stops", 0 <= updates.get("stops", 0) <= 5)):
+            if not ok:
+                raise ApiError(400, BAD_EDIT[k])
         if updates:
+            updates["admin_edited"] = ",".join(sorted(edited | set(updates)))  # price refreshes skip these
             sets = ", ".join(f"{k}=?" for k in updates)
             db().execute(f"UPDATE flights SET {sets} WHERE flight_id=?", (*updates.values(), fid))
             db().commit()
@@ -571,7 +611,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
     def admin_report_action(rid):
         row = db().execute("SELECT * FROM reports WHERE report_id=?", (rid,)).fetchone()
         if not row:
-            raise ApiError(404, "report not found")
+            raise ApiError(404, "That report no longer exists.")
         action = body().get("action")
         if action == "dismiss":
             db().execute("UPDATE reports SET status='dismissed' WHERE report_id=?", (rid,))

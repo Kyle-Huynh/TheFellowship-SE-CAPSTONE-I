@@ -101,16 +101,20 @@ const pad = n => String(n).padStart(2, '0');
 const isoDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const dateUTC = s => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d); };
-const fmtShort = s => { const [, m, d] = s.slice(0, 10).split('-').map(Number); return `${MONTHS[m - 1]} ${d}`; };
+const fmtShort = s => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return `${MONTHS[m - 1]} ${d}${y === new Date().getFullYear() ? '' : `, ${y}`}`; };
 const fmtTime = s => { const [h, m] = s.slice(11, 16).split(':').map(Number); return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`; };
 const fmtMin = v => { const m = v % 1440, h = Math.floor(m / 60); return `${h % 12 || 12}:${pad(m % 60)} ${h < 12 ? 'AM' : 'PM'}`; };
 const fmtDur = m => `${Math.floor(m / 60)}h ${pad(m % 60)}m`.replace(/ 0(\d)m/, ' $1m');
 const fmtTs = ts => { const d = new Date(ts * 1000); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${fmtTime(`0000-00-00T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`)}`; };
 const fmtLocalTs = ts => { const d = new Date(ts * 1000); return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`; };
+// For real instants (record times). fmtTs is for flight times, which are airport clocks stored as UTC.
+const fmtLocalDateTime = ts => { const d = new Date(ts * 1000); return `${fmtLocalTs(ts)}, ${fmtTime(`0000-00-00T${pad(d.getHours())}:${pad(d.getMinutes())}`)}`; };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-function money(v, cur) {
-  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(v); }
-  catch (e) { return `${Math.round(v)} ${cur}`; }
+// Cents only when the amount is not whole. `slack`: rounding drift allowed in a total of rounded per-traveler fares.
+function money(v, cur, slack = 0.005) {
+  const digits = cur === 'JPY' || Math.abs(v - Math.round(v)) <= slack ? 0 : 2;
+  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v); }
+  catch (e) { return `${v.toFixed(digits)} ${cur}`; }
 }
 function ago(ts) {
   const s = Math.max(0, Date.now() / 1000 - ts);
@@ -145,7 +149,7 @@ const S = {
 // In-memory caches (cleared when the signed-in user changes): identical searches for ~60s, booking options per flight.
 const SEARCH_TTL = 60000, SEARCH_CACHE_MAX = 8;
 const searchCache = new Map(); // full param string -> { t, d }
-const bookingCache = new Map(); // flight_id -> { t, options }
+const bookingCache = new Map(); // "flight_id|passengers|currency" -> { t, options }
 let cacheUser = null;
 function cacheGet(key) {
   const e = searchCache.get(key);
@@ -328,6 +332,7 @@ function openAuth(mode = 'signin', opts = {}) {
   };
   const authed = (user, fresh) => {
     S.user = user; updateAuth(); closeModal(true);
+    if (!S.base) renderEmpty(); // no results on screen: drop the "Sign in to search" panel
     toast(fresh ? `Welcome, ${user.name || user.email}. Your account is ready.` : `Signed in as ${user.email}`);
     if (opts.onSuccess) opts.onSuccess(); else if (S.view === 'saved' || S.view === 'history') loadSaved();
   };
@@ -758,6 +763,7 @@ async function runSearch(opts = {}) {
   else {
     const q = readForm();
     if (!q) return;
+    q.note = opts.note;
     S.q = q; S.f = freshFilters(); S.tab = 'best';
   }
   S.page = { out: 20, ret: 20 };
@@ -801,10 +807,10 @@ async function runSearch(opts = {}) {
 }
 
 function makeBase(d) {
-  const fl = d.flights || [];
+  const fl = [...(d.flights || []), ...(d.return_flights || [])]; // filters apply to both legs
   if (!fl.length) return { empty: true, airlines: [] };
   const minBy = (arr, k) => Math.min(...arr.map(f => f[k]));
-  const m = { minPrice: minBy(fl, 'price'), maxPrice: Math.max(...fl.map(f => f.price)), minDur: minBy(fl, 'duration_min'), airlines: Array.from(new Set(fl.map(f => f.airline))).sort(), stopsMin: {} };
+  const m = { minPrice: minBy(fl, 'price'), maxPrice: Math.max(...fl.map(f => f.price)), airlines: Array.from(new Set(fl.map(f => f.airline))).sort(), stopsMin: {} };
   m.stopsMin.any = m.minPrice;
   for (const n of [0, 1]) { const g = fl.filter(f => f.stops <= n); m.stopsMin[n] = g.length ? minBy(g, 'price') : null; }
   return m;
@@ -823,6 +829,7 @@ function renderShell() {
     el('div', { class: 'res-eyebrow' }, q.origin.toUpperCase(), icon('arrow', 11, 2.6), q.dest.toUpperCase()),
     el('h2', { class: 'res-title', text: `${q.originName || airportCity(q.origin)} to ${q.destName || airportCity(q.dest)}` }),
     el('p', { class: 'res-meta', text: meta.join(' · ') }),
+    q.note ? el('div', { class: 'banner', role: 'status', style: 'margin-top:12px', text: q.note }) : '',
     el('div', { class: 'res-layout' },
       el('aside', { class: 'filters', id: 'filters', 'aria-label': 'Filters' }),
       el('div', { class: 'res-main' }, el('div', { class: 'mobile-bar' }, filtersBtn), el('p', { class: 'slow-hint', id: 'slowHint', role: 'status' }), el('div', { id: 'listWrap' }))),
@@ -868,7 +875,8 @@ function renderFilters() {
   if (base && !base.empty && base.maxPrice > base.minPrice) {
     const lo = Math.floor(base.minPrice), hi = Math.ceil(base.maxPrice);
     const step = Math.max(1, Math.round((hi - lo) / 60));
-    const sp = el('input', { type: 'range', min: lo, max: hi, step, value: f.maxPrice === null ? hi : Math.min(f.maxPrice, hi), 'aria-label': 'Maximum price' });
+    const top = lo + Math.ceil((hi - lo) / step) * step; // a range input only stops on whole steps from min
+    const sp = el('input', { type: 'range', min: lo, max: top, step, value: f.maxPrice === null ? top : Math.min(f.maxPrice, top), 'aria-label': 'Maximum price' });
     const lab = el('b');
     const paint = () => { lab.textContent = Number(sp.value) >= hi ? 'No limit' : `Up to ${money(Number(sp.value), cur)}`; };
     sp.addEventListener('input', paint);
@@ -904,14 +912,16 @@ function listLoading() { // previous results stay visible, dimmed, until the new
 function renderList() {
   const w = $('#listWrap'); if (!w) return;
   if (!isPending()) { w.removeAttribute('aria-busy'); w.parentNode.classList.remove('busy'); }
-  const d = S.data, base = S.base || {};
+  const d = S.data;
   const fl = d.flights || [], rf = d.return_flights || [];
   const cur = S.currency;
 
+  const shown = fl.length ? fl : rf; // the list on screen (filters applied), so the examples match the top card
+  const total = fl.length + rf.length;
   const tabs = el('div', { class: 'tabs', role: 'group', 'aria-label': 'Sort flights' }, TABS.map(([key, label]) => {
     let small = null;
-    if (key === 'cheapest' && base.minPrice !== undefined) small = money(base.minPrice, cur);
-    if (key === 'fastest' && base.minDur !== undefined) small = fmtDur(base.minDur);
+    if (key === 'cheapest' && shown.length) small = money(Math.min(...shown.map(x => x.price)), cur);
+    if (key === 'fastest' && shown.length) small = fmtDur(Math.min(...shown.map(x => x.duration_min)));
     return el('button', { type: 'button', class: 'tab', 'aria-pressed': String(S.tab === key), onclick: () => { // data is already loaded: re-sort locally, no request
       if (S.tab === key) return;
       S.tab = key; S.page = { out: 20, ret: 20 }; S.data = withSort(S.data, key); renderList();
@@ -922,7 +932,7 @@ function renderList() {
   const ss = d.sourceStatus || [];
   const okN = ss.filter(s => s.ok).length, bad = ss.filter(s => !s.ok);
   const status = el('div', { class: 'status-row' });
-  status.append(el('span', { class: 'status-ok' }, el('span', { class: 'dot' + (bad.length ? ' warn' : ''), 'aria-hidden': 'true' }), `${okN} of ${ss.length} sources updated moments ago`));
+  status.append(el('span', { class: 'status-ok' }, el('span', { class: 'dot' + (bad.length ? ' warn' : ''), 'aria-hidden': 'true' }), `Fares from ${okN} of ${plural(ss.length, 'source')} · recently fetched prices may be reused`));
   if (bad.length) {
     const list = el('ul', { class: 'src-list', id: 'srcList', hidden: true }, ss.map(s => el('li', null, el('span', { class: s.ok ? 's-ok' : 's-bad', text: s.ok ? 'OK' : 'Unavailable' }), el('span', { text: `${s.name}${s.ok ? ` (${plural(s.count || 0, 'flight')})` : ` - ${s.error || 'no response'}`}` }))));
     const warnBtn = el('button', { type: 'button', class: 'src-warn', 'aria-expanded': 'false', 'aria-controls': 'srcList', title: 'Unavailable: ' + bad.map(s => s.name).join(', '), onclick: () => { list.hidden = !list.hidden; warnBtn.setAttribute('aria-expanded', String(!list.hidden)); } },
@@ -931,13 +941,13 @@ function renderList() {
   }
 
   const parts = [
-    el('div', { class: 'res-head' }, el('p', { class: 'count' }, el('b', { text: plural(d.count !== undefined ? d.count : fl.length, 'flight') }), ' found'), tabs),
+    el('div', { class: 'res-head' }, el('p', { class: 'count' }, el('b', { text: plural(total, 'flight') }), ' found'), tabs),
     status,
   ];
   if (ss.length && !okN) parts.push(el('div', { class: 'banner bad', role: 'alert', text: 'No source responded. Try again in a moment.' }));
-  parts.push(el('p', { class: 'sr', role: 'status', text: `${fl.length} flights found` }));
+  parts.push(el('p', { class: 'sr', role: 'status', text: `${plural(total, 'flight')} found` }));
 
-  if (!fl.length) {
+  if (!total) {
     parts.push(el('div', { class: 'empty' }, el('h2', { text: 'No flights match' }),
       el('p', { text: activeFilterCount() ? 'Try loosening your filters, or choose different dates.' : 'No sources returned flights for this route and date. Try nearby dates or turn on flexible dates.' }),
       activeFilterCount() ? el('button', { type: 'button', class: 'btn btn-coral', text: 'Reset filters', onclick: () => { S.f = freshFilters(); renderFilters(); runSearch({ keepFacets: true }); } }) : null));
@@ -945,11 +955,12 @@ function renderList() {
     const round = S.q.trip_type === 'round';
     const tags = computeTags(fl);
     if (round) parts.push(el('div', { class: 'leg-head' }, 'Outbound', el('span', { text: `${S.q.origin} to ${S.q.dest} · ${fmtShort(S.q.date)}` })));
+    if (!fl.length) parts.push(el('div', { class: 'empty' }, el('p', { text: activeFilterCount() ? 'No outbound flights match these filters.' : 'No outbound flights were found for this date.' })));
     parts.push(...fl.slice(0, S.page.out).map(f => flightCard(f, { tag: tags.get(f.flight_id), leg: round ? 'Outbound' : 'One way' })));
     if (fl.length > S.page.out) parts.push(moreBtn(fl.length - S.page.out, () => { S.page.out += 20; renderList(); }));
     if (round) {
       parts.push(el('div', { class: 'leg-head' }, 'Return', el('span', { text: `${S.q.dest} to ${S.q.origin} · ${fmtShort(S.q.return_date)}` })));
-      if (!rf.length) parts.push(el('div', { class: 'empty' }, el('p', { text: 'No return flights were found for this date.' })));
+      if (!rf.length) parts.push(el('div', { class: 'empty' }, el('p', { text: activeFilterCount() ? 'No return flights match these filters.' : 'No return flights were found for this date.' })));
       parts.push(...rf.slice(0, S.page.ret).map(f => flightCard(f, { leg: 'Return' })));
       if (rf.length > S.page.ret) parts.push(moreBtn(rf.length - S.page.ret, () => { S.page.ret += 20; renderList(); }));
     }
@@ -1044,7 +1055,7 @@ function flightCard(f, { tag, leg }) {
       el('div', { class: 'price-from', text: priceLabel }),
       el('div', { class: 'price', text: money(f.price, cur) }),
       el('div', { class: 'price-per', text: 'per traveler' }),
-      S.q && S.q.passengers > 1 ? el('div', { class: 'price-total', text: `${money(f.total_price, cur)} total` }) : null,
+      S.q && S.q.passengers > 1 ? el('div', { class: 'price-total', text: `${money(f.total_price, cur, 0.005 * S.q.passengers + 1e-6)} total` }) : null,
       provider,
       el('button', { type: 'button', class: 'btn btn-outline btn-track', onclick: () => openTrack(f) }, icon('bell', 12), 'Track price'),
       f.website ? el('div', { class: 'via', text: `via ${f.website}` }) : null));
@@ -1089,6 +1100,9 @@ function openBooking(f) {
   const dialog = openModal({ onClose: () => ctl.abort() });
   dialog.classList.add('book');
   const cur = f.currency || S.currency;
+  const pax = (S.q && S.q.passengers) || 1;
+  const priceNote = pax > 1 ? `total for ${pax} travelers` : 'per traveler';
+  const base = `/api/flights/${encodeURIComponent(f.flight_id)}/booking`, cacheKey = `${f.flight_id}|${pax}|${cur}`;
   dlgHead(dialog, { ic: 'plane', eyebrow: `${f.airline} ${f.flight_num} \u00b7 ${f.origin} to ${f.dest}`, title: 'Book with', desc: 'Choose where to book this fare. Provider prices can differ slightly from what is shown here.' });
 
   const list = el('ul', { class: 'book-list' });
@@ -1108,23 +1122,23 @@ function openBooking(f) {
     options.forEach((o, i) => {
       const name = String(o.provider || 'Provider');
       const direct = o.method !== 'POST' && safeUrl(o.url);
-      const href = direct || `/api/flights/${encodeURIComponent(f.flight_id)}/booking/go?option=${i}`;
+      const href = direct || `${base}/go?option=${i}&passengers=${pax}`;
       const oc = o.currency || cur;
       list.insertBefore(el('li', { class: 'book-row' },
         el('div', { class: 'bk-main' }, el('b', { text: name }), low !== null && o.price === low ? el('span', { class: 'bk-tag', text: 'Lowest price' }) : null),
-        typeof o.price === 'number' ? el('span', { class: 'bk-price', text: money(o.price, oc) }) : null,
+        typeof o.price === 'number' ? el('span', { class: 'bk-price' }, money(o.price, oc), el('small', { text: priceNote })) : null,
         link(href, 'Continue', `Continue to ${name} (opens in a new tab)`, true)), airRow);
     });
     status.textContent = options.length ? `${plural(options.length, 'booking option')} found.` : 'No exact booking options found. Use the airline website below.';
   };
 
-  const cached = bookingCache.get(f.flight_id);
+  const cached = bookingCache.get(cacheKey);
   if (cached && Date.now() - cached.t < BOOKING_TTL) render(cached.options);
   else {
     status.textContent = 'Looking for exact booking options...';
-    api(`/api/flights/${encodeURIComponent(f.flight_id)}/booking`, { signal: ctl.signal }).then(d => {
+    api(`${base}?passengers=${pax}&currency=${cur}`, { signal: ctl.signal }).then(d => {
       const options = (Array.isArray(d) ? d : (d && d.options) || []).filter(o => o && typeof o === 'object');
-      bookingCache.set(f.flight_id, { t: Date.now(), options });
+      bookingCache.set(cacheKey, { t: Date.now(), options });
       if (modal && modal.dialog === dialog) render(options);
     }).catch(e => {
       if (e && e.name === 'AbortError') return;
@@ -1162,14 +1176,14 @@ function openTrack(f) {
     if (!(v > 0)) { target.setAttribute('aria-invalid', 'true'); msg.textContent = 'Enter a target price above 0.'; msg.hidden = false; return; }
     go.disabled = true; go.replaceChildren(el('span', { class: 'spinner' }));
     const q = S.q || {}, single = one.checked;
-    const body = { max_price: v, passengers: q.passengers || 1, trip_type: q.trip_type || 'oneway' };
+    const body = { max_price: v, passengers: q.passengers || 1 };
     if (single) body.flight_id = f.flight_id;
     else Object.assign(body, { origin: f.origin, dest: f.dest, date_from: day, date_to: day, max_stops: f.stops, cabin: f.cabin });
     try {
       await api('/api/saved-searches', { method: 'POST', body });
       closeModal();
       const what = single ? `${f.airline} ${f.flight_num} on ${fmtShort(day)}` : `${f.origin} to ${f.dest} on ${fmtShort(day)}`;
-      toast(`Price alert created for ${what} at ${money(v, 'USD')} or less.`, { action: { label: 'View', fn: () => navigate('saved') } });
+      toast(`Price alert created for ${what} at ${money(v, 'USD')} or less per traveler.`, { action: { label: 'View', fn: () => navigate('saved') } });
     } catch (er) {
       if (er.status === 401) { closeModal(true); return needLogin(() => openTrack(f)); }
       go.disabled = false; go.replaceChildren('Create price alert'); msg.textContent = er.message; msg.hidden = false;
@@ -1177,7 +1191,7 @@ function openTrack(f) {
   } }, el('fieldset', { class: 'choices' }, el('legend', { class: 'lbl', text: 'What should we watch?' }),
     choice(one, 'This flight only', `${f.airline} ${f.flight_num} \u00b7 ${fmtDay(day)}, ${fmtTime(f.departure)}`),
     choice(route, 'Any flight on this route that day', `${f.origin} to ${f.dest} \u00b7 ${CABINS[f.cabin] || f.cabin}, ${stopsLimit(f.stops)}`)),
-  labeled('Target price (USD)', target), msg, go));
+  labeled('Target price per traveler (USD)', target), msg, go));
   target.focus(); target.select();
 }
 
@@ -1204,7 +1218,7 @@ function openTrackRoute() {
   const target = inp({ type: 'number', min: 1, step: 1, inputmode: 'numeric', required: true, placeholder: 'e.g. 450' });
   const dateFrom = inp({ type: 'date', min: today }), dateTo = inp({ type: 'date', min: today });
   dateFrom.addEventListener('change', () => { dateTo.min = dateFrom.value || today; });
-  const airline = inp({ type: 'text', placeholder: 'Any airline (full name, as shown in results)', autocomplete: 'off', maxlength: 80 });
+  const airline = inp({ type: 'text', placeholder: 'Any airline (name as shown in results)', autocomplete: 'off', maxlength: 80 });
   const stops = el('select', { class: 'inp' }, el('option', { value: '', text: 'Any' }), [0, 1, 2].map(n => el('option', { value: n, text: n === 0 ? 'Direct only' : `Up to ${plural(n, 'stop')}` })));
   const cabin = el('select', { class: 'inp' }, Object.entries(CABINS).map(([v, t]) => el('option', { value: v, text: t })));
   const msg = el('div', { class: 'dlg-msg err', role: 'alert', hidden: true });
@@ -1231,7 +1245,7 @@ function openTrackRoute() {
         const d = await api('/api/saved-searches', { method: 'POST', body });
         closeModal(true);
         const s = (d && d.search) || body;
-        toast(`Price alert created for ${s.origin} to ${s.dest} at ${money(v, 'USD')} or less.`);
+        toast(`Price alert created for ${s.origin} to ${s.dest} at ${money(v, 'USD')} or less per traveler.`);
         await loadSaved();
         const again = $('#trackRouteBtn'); if (again) again.focus();
       } catch (er) {
@@ -1239,11 +1253,11 @@ function openTrackRoute() {
         go.disabled = false; go.replaceChildren('Create price alert');
         // a message quoting what was typed in an airport box belongs under that box
         const bad = [O, D].find(a => !a.code && er.message.includes(`'${a.input.value.trim().slice(0, 40)}'`));
-        if (bad) { bad.showError(er.message); bad.input.focus(); } else fail(er.message);
+        if (bad) { bad.showError(er.message); bad.input.focus(); } else fail(er.message, er.message.includes('an airline called') ? airline : null);
       }
     } },
   el('div', { class: 'row-2 pair' }, from.root, to.root),
-  labeled('Target price (USD)', target),
+  labeled('Target price per traveler (USD)', target),
   el('div', { class: 'dlg-or', text: 'optional filters' }),
   el('div', { class: 'row-2' }, labeled('Earliest date', dateFrom), labeled('Latest date', dateTo)),
   el('p', { class: 'book-note', text: 'With live flight data, automatic checks only look at the earliest date (today if blank).' }),
@@ -1274,7 +1288,7 @@ function openReport(f) {
       if (er.status === 401) { closeModal(true); return needLogin(() => openReport(f)); }
       go.disabled = false; go.replaceChildren('Submit report'); msg.textContent = er.message; msg.hidden = false;
     }
-  } }, labeled('Reason', reason, true), labeled('Additional details', details), msg, go));
+  } }, labeled('Reason', reason), labeled('Additional details', details), msg, go));
   reason.focus();
 }
 
@@ -1317,7 +1331,17 @@ function savedWatch(s, single) {
     !single ? el('span', { text: 'Any matching flight on this route' })
       : !f ? el('span', { text: 'Flight details are no longer available' })
       : [airlineMark(f.airline, f.airline_logo || s.airline_logo, true), el('b', { text: `${f.airline} ${f.flight_num}` }),
-        el('span', { text: `${fmtDay(f.departure)}, ${fmtTime(f.departure)}` })]);
+        el('span', { text: `${fmtDay(f.departure)}, ${fmtTime(f.departure)}` }),
+        f.available === false ? el('b', { class: 's-gone', text: 'No longer available: this listing was removed, so this alert cannot fire.' }) : null]);
+}
+// The day "Search route" looks at. When the saved one cannot be used, the note says what is searched instead.
+function savedDate(s) {
+  const today = isoDate(new Date()), usual = isoDate(addDays(new Date(), 14));
+  if (s.date_from && s.date_from >= today) return { date: s.date_from };
+  const open = !!s.date_to && s.date_to >= today; // the saved window has not closed yet
+  const date = !open ? usual : s.date_from ? today : usual < s.date_to ? usual : s.date_to;
+  const why = !open && (s.date_from || s.date_to) ? 'The saved date has passed' : s.date_from ? 'The saved start date has passed' : open ? 'No start date was saved' : 'No date was saved';
+  return { date, note: `${why}, so these are fares for ${fmtDay(date)}. Change the date above to see another day.` };
 }
 function savedCard(s, hist) {
   const chips = [];
@@ -1331,7 +1355,7 @@ function savedCard(s, hist) {
   }
   if (s.cabin) chips.push(CABINS[s.cabin] || s.cabin);
   if (s.passengers) chips.push(plural(s.passengers, 'traveler'));
-  chips.push(s.trip_type === 'round' ? 'Round trip' : 'One way');
+  chips.push('One way'); // an alert watches one direction
   const card = el('div', { class: 's-card' + (s.active ? '' : ' off') });
   const sw = el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(!!s.active), 'aria-label': `Alerts for ${subject}`, onclick: async () => {
     sw.disabled = true;
@@ -1346,16 +1370,16 @@ function savedCard(s, hist) {
     catch (e) { del.disabled = false; toast(e.message, { kind: 'bad' }); }
   } });
   const runIt = el('button', { type: 'button', class: 'btn btn-outline btn-sm', text: hist ? 'View fares & history' : 'Search route', onclick: () => {
-    const q = { origin: s.origin, dest: s.dest, trip_type: s.trip_type, cabin: s.cabin, passengers: s.passengers };
-    if (s.date_from) { q.date = s.date_from; }
-    fillForm(q); navigate('flights'); runSearch();
+    const { date, note } = savedDate(s);
+    fillForm({ origin: s.origin, dest: s.dest, date, trip_type: 'oneway', cabin: s.cabin, passengers: s.passengers });
+    navigate('flights'); runSearch({ note });
   } });
   card.append(
     el('div', null,
       el('div', { class: 's-route' }, s.origin, icon('arrow', 15, 2.4), s.dest, el('span', { class: 'res-meta', style: 'margin:0 0 0 4px;font-weight:600', text: `${airportCity(s.origin)} to ${airportCity(s.dest)}` })),
       savedWatch(s, single),
       el('div', { class: 's-meta' }, chips.map(c => (c.air ? el('span', { class: 'chip chip-air' }, airlineMark(s.airline, s.airline_logo, true), s.airline) : el('span', { class: 'chip', text: c })))),
-      el('div', { class: 's-target' }, single ? 'Alert when this flight is ' : 'Alert when the price is ', el('b', { text: `${money(s.max_price, 'USD')} or less` }), ' (USD)')),
+      el('div', { class: 's-target' }, single ? 'Alert when this flight is ' : 'Alert when the price is ', el('b', { text: `${money(s.max_price, 'USD')} or less` }), ' per traveler (USD)')),
     el('div', { class: 's-actions' }, sw, runIt, del));
   return card;
 }
@@ -1489,7 +1513,7 @@ function openEditFlight(r, onSaved) {
   el('div', { class: 'row-2' }, labeled('Carry-on', f.carry_on, true), labeled('Pets', f.pets, true)),
   labeled('Cancellation', f.cancellation, true),
   labeled('Provider link', f.url),
-  el('p', { class: 'book-note', text: 'A later price refresh can replace carry-on, cancellation, pet and link details.' }),
+  el('p', { class: 'book-note', text: 'Fields you change here are kept when prices refresh.' }),
   el('label', { class: 'check dlg-check' }, f.hidden, 'Hide from search results'),
   msg, go));
   f.airline.focus();
@@ -1504,12 +1528,15 @@ async function loadRecords(r, cell, onDeleted) {
     const ul = el('ul', { class: 'rec-list' });
     pts.forEach(p => {
       const li = el('li');
+      let armed = false, timer;
+      const arm = on => { armed = on; b.textContent = on ? 'Confirm delete' : 'Delete'; b.setAttribute('aria-label', `${b.textContent} price record ${p.rec_id}`); };
       const b = el('button', { type: 'button', class: 'btn btn-danger btn-sm', text: 'Delete', 'aria-label': `Delete price record ${p.rec_id}`, onclick: async () => {
-        b.disabled = true;
+        if (!armed) { arm(true); timer = setTimeout(() => arm(false), 4000); return; }
+        clearTimeout(timer); b.disabled = true;
         try { await api(`/api/admin/price-records/${p.rec_id}`, { method: 'DELETE' }); li.remove(); onDeleted(); toast('Price record deleted.'); }
-        catch (e) { b.disabled = false; toast(e.message, { kind: 'bad' }); }
+        catch (e) { b.disabled = false; arm(false); toast(e.message, { kind: 'bad' }); }
       } });
-      li.append(el('span', { text: fmtTs(p.ts) }), el('b', { text: money(p.price, 'USD') }), el('span', { text: p.website || '' }), b);
+      li.append(el('span', { text: fmtLocalDateTime(p.ts) }), el('b', { text: money(p.price, 'USD') }), el('span', { text: p.website || '' }), b);
       ul.append(li);
     });
     cell.replaceChildren(ul);
