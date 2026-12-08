@@ -47,6 +47,8 @@ const ICONS = {
   x: ['M18 6 6 18', 'm6 6 12 12'],
   info: ['c:12,12,10', 'M12 16v-4', 'M12 8h.01'],
   filter: ['M3 6h18', 'M7 12h10', 'M10 18h4'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  edit: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'],
 };
 function icon(name, size = 16, sw = 2) {
   const s = document.createElementNS(NS, 'svg');
@@ -392,18 +394,19 @@ let acDownUntil = 0; // API unavailable: degrade to a plain text input until the
 const acCache = new Map();
 
 class AirportField {
-  constructor(side) {
-    this.side = side;
-    this.root = $('#ac' + (side === 'origin' ? 'Origin' : 'Dest'));
-    this.input = $('#' + side); this.hidden = $('#' + side + 'Code');
-    this.list = $('#' + side + 'List'); this.err = $('#' + side + 'Err');
-    this.field = $('.field', this.root);
-    this.rows = []; this.active = -1; this.open = false; this.ctl = null; this.seq = 0; this.shown = null;
+  // `side` prefixes the input / Code / List / Err ids inside `root`: the search card by default, or a dialog.
+  constructor(side, root = $('#ac' + (side === 'origin' ? 'Origin' : 'Dest')), status = $('#acStatus')) {
+    this.side = side; this.root = root; this.status = status;
+    this.input = $('#' + side, root); this.hidden = $('#' + side + 'Code', root);
+    this.list = $('#' + side + 'List', root); this.err = $('#' + side + 'Err', root);
+    this.field = $('.field', root) || this.input;
+    this.next = null; // field to move on to after a pick
+    this.rows = []; this.active = -1; this.open = false; this.ctl = null; this.seq = 0; this.shown = null; this.quiet = false;
     this.timer = 0;
     this.run = () => { clearTimeout(this.timer); this.timer = setTimeout(() => this.fetch(), AC_DEBOUNCE); };
     const i = this.input;
     this.field.addEventListener('click', e => { if (e.target !== i) i.focus(); });
-    i.addEventListener('focus', () => { i.select(); if (Date.now() < acDownUntil || !this.err.hidden) return; this.fetch(true); }); // an error being shown: keep the list closed so it stays readable
+    i.addEventListener('focus', () => { i.select(); if (this.quiet) { this.quiet = false; return; } if (Date.now() < acDownUntil || !this.err.hidden) return; this.fetch(true); }); // an error being shown: keep the list closed so it stays readable
     i.addEventListener('input', () => { this.hidden.value = ''; this.clearError(); if (Date.now() < acDownUntil) return; this.setActive(-1); this.stale = true; this.run(); this.show(); });
     i.addEventListener('keydown', e => this.key(e));
     this.root.addEventListener('focusout', e => { if (!this.root.contains(e.relatedTarget)) this.close(); });
@@ -485,7 +488,7 @@ class AirportField {
     this.list.replaceChildren(...items);
     this.active = -1; this.input.removeAttribute('aria-activedescendant');
     this.list.scrollTop = 0;
-    $('#acStatus').textContent = this.rows.length ? `${plural(this.rows.length, 'airport')} available. Use up and down arrows to review.` : 'No airports found.';
+    this.status.textContent = this.rows.length ? `${plural(this.rows.length, 'airport')} available. Use up and down arrows to review.` : 'No airports found.';
     this.show();
   }
   show() {
@@ -517,7 +520,7 @@ class AirportField {
     noteAirport(a);
     const code = a.code.toUpperCase();
     this.set(code, airportLabel(code));
-    if (this.side === 'origin' && !acFields.dest.code && !acFields.dest.input.value) acFields.dest.input.focus();
+    if (this.next && !this.next.code && !this.next.input.value) this.next.input.focus();
   }
   key(e) {
     const n = this.rows.length;
@@ -540,6 +543,7 @@ let acFields = {};
 function initForm() {
   for (const id of ['origin', 'dest', 'depart', 'ret', 'pax', 'tripType', 'cabin', 'flex', 'searchError', 'swap', 'returnField', 'searchBtn']) form[id] = $('#' + id);
   acFields = { origin: new AirportField('origin'), dest: new AirportField('dest') };
+  acFields.origin.next = acFields.dest;
   form.pax.replaceChildren(...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => el('option', { value: n, text: plural(n, 'traveler') })));
   $$('[data-ic]').forEach(n => n.append(icon(n.dataset.ic === 'plane-up' ? 'plane' : n.dataset.ic, n.dataset.ic === 'search' ? 16 : 17)));
   form.swap.append(icon('swap', 13, 2.4));
@@ -1137,12 +1141,18 @@ function openBooking(f) {
 /* ============================== track + report ============================== */
 function needLogin(retry) { S.user = null; updateAuth(); openAuth('signin', { reason: 'action', onSuccess: retry }); }
 
+const stopsLimit = n => (n === 0 ? 'direct only' : `up to ${plural(n, 'stop')}`);
+const fmtDay = s => `${DAYS[new Date(dateUTC(s)).getUTCDay()]}, ${fmtShort(s)}`;
+
 function openTrack(f) {
   if (!S.user) return needLogin(() => openTrack(f));
   const dialog = openModal();
   const usd = f.price / (USD_PER[f.currency || S.currency] || 1);
+  const day = f.departure.slice(0, 10);
   const target = inp({ type: 'number', min: 1, step: 1, inputmode: 'numeric', required: true, value: Math.max(1, Math.floor(usd * 0.92 / 10) * 10 || Math.floor(usd)) });
-  const similar = el('input', { type: 'checkbox', checked: true });
+  const radio = (value, checked) => el('input', { type: 'radio', name: 'trackScope', value, checked });
+  const one = radio('flight', true), route = radio('route', false);
+  const choice = (input, title, detail) => el('label', { class: 'choice' }, input, el('span', null, el('b', { text: title }), el('small', { text: detail })));
   const msg = el('div', { class: 'dlg-msg err', role: 'alert', hidden: true });
   const go = el('button', { type: 'submit', class: 'btn btn-coral btn-block' }, 'Create price alert');
   dlgHead(dialog, { ic: 'bell', eyebrow: 'Price notification', title: 'Track this fare', desc: `We'll email you once when the price drops to or below your target.` });
@@ -1151,21 +1161,96 @@ function openTrack(f) {
     const v = Number(target.value);
     if (!(v > 0)) { target.setAttribute('aria-invalid', 'true'); msg.textContent = 'Enter a target price above 0.'; msg.hidden = false; return; }
     go.disabled = true; go.replaceChildren(el('span', { class: 'spinner' }));
-    const day = f.departure.slice(0, 10), q = S.q || {};
-    const body = { origin: f.origin, dest: f.dest, max_price: v, date_from: day, date_to: day, max_stops: f.stops, cabin: f.cabin, passengers: q.passengers || 1, trip_type: q.trip_type || 'oneway' };
-    if (!similar.checked) body.airline = f.airline;
+    const q = S.q || {}, single = one.checked;
+    const body = { max_price: v, passengers: q.passengers || 1, trip_type: q.trip_type || 'oneway' };
+    if (single) body.flight_id = f.flight_id;
+    else Object.assign(body, { origin: f.origin, dest: f.dest, date_from: day, date_to: day, max_stops: f.stops, cabin: f.cabin });
     try {
       await api('/api/saved-searches', { method: 'POST', body });
       closeModal();
-      toast(`Price alert created for ${f.origin} to ${f.dest} at ${money(v, 'USD')} or less.`, { action: { label: 'View', fn: () => navigate('saved') } });
+      const what = single ? `${f.airline} ${f.flight_num} on ${fmtShort(day)}` : `${f.origin} to ${f.dest} on ${fmtShort(day)}`;
+      toast(`Price alert created for ${what} at ${money(v, 'USD')} or less.`, { action: { label: 'View', fn: () => navigate('saved') } });
     } catch (er) {
       if (er.status === 401) { closeModal(true); return needLogin(() => openTrack(f)); }
       go.disabled = false; go.replaceChildren('Create price alert'); msg.textContent = er.message; msg.hidden = false;
     }
-  } }, labeled('Target price (USD)', target),
-  el('label', { class: 'check', style: 'font-size:11.5px;color:var(--ink-2)' }, similar, 'Include similar direct flights on this route'),
-  msg, go));
+  } }, el('fieldset', { class: 'choices' }, el('legend', { class: 'lbl', text: 'What should we watch?' }),
+    choice(one, 'This flight only', `${f.airline} ${f.flight_num} \u00b7 ${fmtDay(day)}, ${fmtTime(f.departure)}`),
+    choice(route, 'Any flight on this route that day', `${f.origin} to ${f.dest} \u00b7 ${CABINS[f.cabin] || f.cabin}, ${stopsLimit(f.stops)}`)),
+  labeled('Target price (USD)', target), msg, go));
   target.focus(); target.select();
+}
+
+// "Track a route": a price alert that does not start from a search result.
+function airportInput(id, label, status) {
+  const input = inp({ id, type: 'text', role: 'combobox', 'aria-autocomplete': 'list', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': `${id}List`, autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'City or code', required: true });
+  const root = el('div', { class: 'ac' },
+    el('label', { class: 'lbl', for: id, text: label }), input,
+    el('input', { type: 'hidden', id: `${id}Code` }),
+    el('ul', { class: 'ac-list', id: `${id}List`, role: 'listbox', 'aria-label': `${label} airport suggestions`, hidden: true }),
+    el('p', { class: 'ac-err', id: `${id}Err`, role: 'alert', hidden: true }));
+  return { root, field: new AirportField(id, root, status) };
+}
+
+function openTrackRoute() {
+  if (!S.user) return needLogin(() => { loadSaved(); openTrackRoute(); });
+  const dialog = openModal();
+  dialog.classList.add('lg');
+  const status = el('div', { class: 'sr', role: 'status', 'aria-live': 'polite' });
+  const from = airportInput('trOrigin', 'From', status), to = airportInput('trDest', 'To', status);
+  const O = from.field, D = to.field;
+  O.next = D;
+  const today = isoDate(new Date());
+  const target = inp({ type: 'number', min: 1, step: 1, inputmode: 'numeric', required: true, placeholder: 'e.g. 450' });
+  const dateFrom = inp({ type: 'date', min: today }), dateTo = inp({ type: 'date', min: today });
+  dateFrom.addEventListener('change', () => { dateTo.min = dateFrom.value || today; });
+  const airline = inp({ type: 'text', placeholder: 'Any airline (full name, as shown in results)', autocomplete: 'off', maxlength: 80 });
+  const stops = el('select', { class: 'inp' }, el('option', { value: '', text: 'Any' }), [0, 1, 2].map(n => el('option', { value: n, text: n === 0 ? 'Direct only' : `Up to ${plural(n, 'stop')}` })));
+  const cabin = el('select', { class: 'inp' }, Object.entries(CABINS).map(([v, t]) => el('option', { value: v, text: t })));
+  const msg = el('div', { class: 'dlg-msg err', role: 'alert', hidden: true });
+  const go = el('button', { type: 'submit', class: 'btn btn-coral btn-block' }, 'Create price alert');
+  const fail = (text, input) => { msg.textContent = text; msg.hidden = false; if (input) { input.setAttribute('aria-invalid', 'true'); input.focus(); } };
+  dlgHead(dialog, { ic: 'bell', eyebrow: 'Price notification', title: 'Track a route', desc: `Any matching flight can trigger the alert. We'll email you once when a price drops to or below your target.` });
+  dialog.append(el('form', { class: 'dlg-form', novalidate: true,
+    oninput: e => { msg.hidden = true; if (e.target !== O.input && e.target !== D.input) e.target.removeAttribute('aria-invalid'); },
+    onsubmit: async e => {
+      e.preventDefault(); msg.hidden = true; O.clearError(); D.clearError();
+      const origin = airportValue(O), dest = airportValue(D), v = Number(target.value);
+      if (!origin) { O.showError('Choose where you are flying from.'); return O.input.focus(); }
+      if (!dest) { D.showError('Choose where you are flying to.'); return D.input.focus(); }
+      if (origin.toUpperCase() === dest.toUpperCase()) { D.showError('Origin and destination must be different airports.'); return D.input.focus(); }
+      if (!(v > 0)) return fail('Enter a target price above 0.', target);
+      if (dateFrom.value && dateTo.value && dateFrom.value > dateTo.value) return fail('The latest date must be on or after the earliest date.', dateTo);
+      go.disabled = true; go.replaceChildren(el('span', { class: 'spinner' }));
+      const body = { origin, dest, max_price: v, cabin: cabin.value };
+      if (dateFrom.value) body.date_from = dateFrom.value;
+      if (dateTo.value) body.date_to = dateTo.value;
+      if (airline.value.trim()) body.airline = airline.value.trim();
+      if (stops.value !== '') body.max_stops = Number(stops.value);
+      try {
+        const d = await api('/api/saved-searches', { method: 'POST', body });
+        closeModal(true);
+        const s = (d && d.search) || body;
+        toast(`Price alert created for ${s.origin} to ${s.dest} at ${money(v, 'USD')} or less.`);
+        await loadSaved();
+        const again = $('#trackRouteBtn'); if (again) again.focus();
+      } catch (er) {
+        if (er.status === 401) { closeModal(true); return needLogin(() => { loadSaved(); openTrackRoute(); }); }
+        go.disabled = false; go.replaceChildren('Create price alert');
+        // a message quoting what was typed in an airport box belongs under that box
+        const bad = [O, D].find(a => !a.code && er.message.includes(`'${a.input.value.trim().slice(0, 40)}'`));
+        if (bad) { bad.showError(er.message); bad.input.focus(); } else fail(er.message);
+      }
+    } },
+  el('div', { class: 'row-2 pair' }, from.root, to.root),
+  labeled('Target price (USD)', target),
+  el('div', { class: 'dlg-or', text: 'optional filters' }),
+  el('div', { class: 'row-2' }, labeled('Earliest date', dateFrom), labeled('Latest date', dateTo)),
+  el('p', { class: 'book-note', text: 'With live flight data, automatic checks only look at the earliest date (today if blank).' }),
+  labeled('Airline', airline),
+  el('div', { class: 'row-2' }, labeled('Max stops', stops), labeled('Cabin', cabin)),
+  msg, go, status));
+  O.quiet = true; O.input.focus(); // do not open the suggestion list over the form before the user asks
 }
 
 const REASONS = ['Incorrect price', 'Flight no longer available', 'Wrong times or airline', 'Wrong baggage or policy info', 'Broken provider link', 'Other'];
@@ -1213,24 +1298,42 @@ async function loadSaved() {
     return;
   }
   const list = d.searches || [];
+  const trackBtn = () => el('button', { type: 'button', class: 'btn btn-coral', id: 'trackRouteBtn', 'aria-haspopup': 'dialog', onclick: openTrackRoute }, icon('plus', 14, 2.6), 'Track a route');
   if (!list.length) {
     body.replaceChildren(el('div', { class: 'empty' }, el('div', { class: 'empty-ic' }, icon('bell', 22)), el('h2', { text: 'No saved searches yet' }),
-      el('p', { text: 'Search for a flight and choose "Track price" to get an email when the fare drops.' }),
-      el('button', { type: 'button', class: 'btn btn-coral', text: 'Search flights', onclick: () => navigate('flights') })));
+      el('p', { text: 'Track a route here, or search for a flight and choose "Track price". We email you when the fare drops.' }),
+      el('div', { class: 'empty-acts' }, trackBtn(), el('button', { type: 'button', class: 'btn btn-outline', text: 'Search flights', onclick: () => navigate('flights') }))));
     return;
   }
-  body.replaceChildren(...list.map(s => savedCard(s, hist)));
+  body.replaceChildren(el('div', { class: 'toolbar' }, el('span', { class: 'count', id: 'savedCount', text: savedCount(list.length) }), trackBtn()),
+    ...list.map(s => savedCard(s, hist)));
+}
+const savedCount = n => `${n} saved ${n === 1 ? 'search' : 'searches'}`;
+// What the alert watches: one stored flight, or whatever matches the route.
+function savedWatch(s, single) {
+  const f = s.flight;
+  return el('div', { class: 's-watch' },
+    el('span', { class: 'pill ' + (single ? 'one' : 'route'), text: single ? 'One flight' : 'Route' }),
+    !single ? el('span', { text: 'Any matching flight on this route' })
+      : !f ? el('span', { text: 'Flight details are no longer available' })
+      : [airlineMark(f.airline, f.airline_logo || s.airline_logo, true), el('b', { text: `${f.airline} ${f.flight_num}` }),
+        el('span', { text: `${fmtDay(f.departure)}, ${fmtTime(f.departure)}` })]);
 }
 function savedCard(s, hist) {
   const chips = [];
-  chips.push(s.date_from ? (s.date_to && s.date_to !== s.date_from ? `${fmtShort(s.date_from)} – ${fmtShort(s.date_to)}` : fmtShort(s.date_from)) : 'Any date');
-  chips.push(s.airline ? { air: true } : 'Any airline');
-  chips.push(s.max_stops === null || s.max_stops === undefined ? 'Any stops' : s.max_stops === 0 ? 'Direct only' : `Up to ${plural(s.max_stops, 'stop')}`);
+  const single = s.flight_id !== null && s.flight_id !== undefined;
+  const subject = single && s.flight ? `${s.flight.airline} ${s.flight.flight_num}, ${s.origin} to ${s.dest}` : `${s.origin} to ${s.dest}`;
+  if (!single) { // one tracked flight already fixes date, airline and stops
+    const a = s.date_from, b = s.date_to;
+    chips.push(a && b ? (a === b ? fmtShort(a) : `${fmtShort(a)} – ${fmtShort(b)}`) : a ? `From ${fmtShort(a)}` : b ? `Until ${fmtShort(b)}` : 'Any date');
+    chips.push(s.airline ? { air: true } : 'Any airline');
+    chips.push(s.max_stops === null || s.max_stops === undefined ? 'Any stops' : s.max_stops === 0 ? 'Direct only' : `Up to ${plural(s.max_stops, 'stop')}`);
+  }
   if (s.cabin) chips.push(CABINS[s.cabin] || s.cabin);
   if (s.passengers) chips.push(plural(s.passengers, 'traveler'));
   chips.push(s.trip_type === 'round' ? 'Round trip' : 'One way');
   const card = el('div', { class: 's-card' + (s.active ? '' : ' off') });
-  const sw = el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(!!s.active), 'aria-label': `Alerts for ${s.origin} to ${s.dest}`, onclick: async () => {
+  const sw = el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(!!s.active), 'aria-label': `Alerts for ${subject}`, onclick: async () => {
     sw.disabled = true;
     try { const r = await api(`/api/saved-searches/${s.search_id}`, { method: 'PATCH', body: { active: !s.active } }); Object.assign(s, r.search || { active: !s.active }); card.replaceWith(savedCard(s, hist)); }
     catch (e) { sw.disabled = false; toast(e.message, { kind: 'bad' }); }
@@ -1239,7 +1342,7 @@ function savedCard(s, hist) {
   const del = el('button', { type: 'button', class: 'btn btn-danger btn-sm', text: 'Delete', onclick: async () => {
     if (!armed) { armed = true; del.textContent = 'Confirm delete'; timer = setTimeout(() => { armed = false; del.textContent = 'Delete'; }, 4000); return; }
     clearTimeout(timer); del.disabled = true;
-    try { await api(`/api/saved-searches/${s.search_id}`, { method: 'DELETE' }); card.remove(); toast('Saved search deleted.'); if (!$('.s-card', $('#savedBody'))) loadSaved(); }
+    try { await api(`/api/saved-searches/${s.search_id}`, { method: 'DELETE' }); card.remove(); toast('Saved search deleted.'); const left = $$('.s-card', $('#savedBody')).length; if (!left) loadSaved(); else $('#savedCount').textContent = savedCount(left); }
     catch (e) { del.disabled = false; toast(e.message, { kind: 'bad' }); }
   } });
   const runIt = el('button', { type: 'button', class: 'btn btn-outline btn-sm', text: hist ? 'View fares & history' : 'Search route', onclick: () => {
@@ -1249,9 +1352,10 @@ function savedCard(s, hist) {
   } });
   card.append(
     el('div', null,
-      el('div', { class: 's-route' }, s.origin, icon('arrow', 15, 2.4), s.dest, el('span', { class: 'res-meta', style: 'margin:0 0 0 4px;font-weight:600', text: `${cityOf(s.origin)} to ${cityOf(s.dest)}` })),
+      el('div', { class: 's-route' }, s.origin, icon('arrow', 15, 2.4), s.dest, el('span', { class: 'res-meta', style: 'margin:0 0 0 4px;font-weight:600', text: `${airportCity(s.origin)} to ${airportCity(s.dest)}` })),
+      savedWatch(s, single),
       el('div', { class: 's-meta' }, chips.map(c => (c.air ? el('span', { class: 'chip chip-air' }, airlineMark(s.airline, s.airline_logo, true), s.airline) : el('span', { class: 'chip', text: c })))),
-      el('div', { class: 's-target' }, 'Alert when the price is ', el('b', { text: `${money(s.max_price, 'USD')} or less` }), ' (USD)')),
+      el('div', { class: 's-target' }, single ? 'Alert when this flight is ' : 'Alert when the price is ', el('b', { text: `${money(s.max_price, 'USD')} or less` }), ' (USD)')),
     el('div', { class: 's-actions' }, sw, runIt, del));
   return card;
 }
@@ -1325,7 +1429,12 @@ async function adminFlights() {
     tr.append(flightCell(r), el('td', { text: `${r.origin} to ${r.dest}` }), el('td', { text: stopsText(r.stops) }),
       el('td', { text: r.latest_price_cents === null || r.latest_price_cents === undefined ? '-' : money(r.latest_price_cents / 100, 'USD') }),
       el('td', null, recN), el('td', null, el('span', { class: 'pill ' + (r.hidden ? 'removed' : 'ok'), text: r.hidden ? 'Hidden' : 'Visible' })),
-      el('td', null, el('div', { class: 'acts' }, rec, hide)));
+      el('td', null, el('div', { class: 'acts' }, rec,
+        el('button', { type: 'button', class: 'btn btn-outline btn-sm', 'data-edit': r.flight_id, 'aria-haspopup': 'dialog', 'aria-label': `Edit ${r.airline} ${r.flight_num}`, onclick: () => openEditFlight(r, () => {
+          paint();
+          const again = $(`[data-edit="${r.flight_id}"]`, tbody) || q; again.focus();
+        }) }, 'Edit'),
+        hide)));
     ex.append(el('td', { colspan: 7 }));
     const frag = document.createDocumentFragment(); frag.append(tr, ex);
     return frag;
@@ -1337,6 +1446,55 @@ async function adminFlights() {
   q.addEventListener('input', paint);
   paint();
 }
+// Edit the fields PATCH /api/admin/flights/<id> accepts. Only changed fields are sent; validation errors come from the server.
+function openEditFlight(r, onSaved) {
+  const dialog = openModal();
+  dialog.classList.add('lg');
+  const text = (k, attrs) => inp({ type: 'text', value: r[k] === null || r[k] === undefined ? '' : r[k], ...attrs });
+  const f = {
+    airline: text('airline', { required: true }),
+    stops: text('stops', { type: 'number', min: 0, step: 1, inputmode: 'numeric', required: true }),
+    carry_on: text('carry_on'), cancellation: text('cancellation'), pets: text('pets'),
+    url: text('url', { type: 'url', placeholder: 'https://' }),
+    hidden: el('input', { type: 'checkbox', checked: !!r.hidden }),
+  };
+  const read = () => ({
+    airline: f.airline.value.trim(),
+    stops: f.stops.value.trim() === '' ? null : Number(f.stops.value),
+    carry_on: f.carry_on.value.trim() || null, cancellation: f.cancellation.value.trim() || null, pets: f.pets.value.trim() || null,
+    url: f.url.value.trim(), hidden: f.hidden.checked ? 1 : 0,
+  });
+  const before = read();
+  const msg = el('div', { class: 'dlg-msg err', role: 'alert', hidden: true });
+  const go = el('button', { type: 'submit', class: 'btn btn-coral btn-block' }, 'Save changes');
+  dlgHead(dialog, { ic: 'edit', eyebrow: `Listing #${r.flight_id} \u00b7 ${r.origin} to ${r.dest}`, title: 'Edit listing', desc: `Departs ${fmtTs(r.d_ts)}. Route and times come from the source and cannot be edited.` });
+  dialog.append(el('form', { class: 'dlg-form', novalidate: true, oninput: () => { msg.hidden = true; }, onsubmit: async e => {
+    e.preventDefault(); msg.hidden = true;
+    const body = Object.fromEntries(Object.entries(read()).filter(([k, v]) => v !== before[k]));
+    if (!Object.keys(body).length) { closeModal(); toast('No changes to save.'); return; }
+    go.disabled = true; go.replaceChildren(el('span', { class: 'spinner' }));
+    try {
+      const d = await api(`/api/admin/flights/${r.flight_id}`, { method: 'PATCH', body });
+      Object.assign(r, (d && d.flight) || body);
+      searchCache.clear();
+      closeModal(true);
+      toast('Listing updated.');
+      onSaved();
+    } catch (er) {
+      if (er.status === 401) { closeModal(true); return needLogin(loadAdmin); }
+      go.disabled = false; go.replaceChildren('Save changes'); msg.textContent = er.message; msg.hidden = false;
+    }
+  } },
+  el('div', { class: 'row-2' }, labeled('Airline', f.airline), labeled('Stops', f.stops)),
+  el('div', { class: 'row-2' }, labeled('Carry-on', f.carry_on, true), labeled('Pets', f.pets, true)),
+  labeled('Cancellation', f.cancellation, true),
+  labeled('Provider link', f.url),
+  el('p', { class: 'book-note', text: 'A later price refresh can replace carry-on, cancellation, pet and link details.' }),
+  el('label', { class: 'check dlg-check' }, f.hidden, 'Hide from search results'),
+  msg, go));
+  f.airline.focus();
+}
+
 async function loadRecords(r, cell, onDeleted) {
   cell.replaceChildren(el('span', { class: 'sub-line', role: 'status', text: 'Loading price records...' }));
   try {

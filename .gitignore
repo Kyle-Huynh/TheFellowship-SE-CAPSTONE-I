@@ -1,28 +1,19 @@
-# Local config and state
-.env
+# Allow-list: a new top-level file or folder must be added below or git will ignore it.
+/*
+!/.gitignore
+!/README.md
+!/SETUP.md
+!/requirements.txt
+!/flightagg/
+!/tests/
+!/tools/
 
-
-# Rebuildable worktrees, dependencies, caches, and local environments.
-.worktrees/
-.venv/
-venv/
+# Still ignored inside the allowed folders
 __pycache__/
-*.py[cod]
-.pytest_cache/
-output/
-work/
-
-# Local editor/OS files.
+*.pyc
 .env
 .env.*
-.DS_Store
-Thumbs.db
-
-# Flight aggregator local state.
-flights.db
-flights.db-*
-outbox.log
-.playwright-mcp/
-
-# Planning notes / reference images (not part of the app)
-tasks/
+*.db
+*.db-*
+*.log
+.pytest_cache/

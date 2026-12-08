@@ -65,7 +65,7 @@ def search(argv, out=None, env=None):
     init_db(a.db)
     sources = enabled_sources(env, a.db)
     if not sources:
-        print("no sources enabled (set SERPAPI_KEY / AMADEUS_KEY+AMADEUS_SECRET or FLIGHTAGG_SOURCES=demo)", file=out)
+        print("no sources enabled (set SERPAPI_KEY or FLIGHTAGG_SOURCES=demo)", file=out)
         return 1
     conn = connect(a.db)
     try:

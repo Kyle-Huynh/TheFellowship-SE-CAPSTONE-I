@@ -16,11 +16,12 @@ from .alerts import check_alerts
 from .db import connect, init_db
 from .mailer import Mailer
 from .models import CABINS
-from .query import BadRequest, apply_filters, flight_json, parse_search, site_url, sort_flights
+from .query import BadRequest, apply_filters, flight_json, iso, parse_search, site_url, sort_flights
 from .sources import SourceError, enabled_sources
 
-EDITABLE = {"airline": str, "flight_num": str, "stops": int, "cabin": str, "carry_on": str,
+EDITABLE = {"airline": str, "stops": int, "carry_on": str,
             "cancellation": str, "pets": str, "url": str, "hidden": int}
+NOT_NULL = {"airline", "stops", "url", "hidden"}  # NOT NULL columns in the schema
 
 
 class ApiError(Exception):
@@ -364,7 +365,12 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
 
     # ---- saved searches / alerts ----------------------------------------
     def search_json(r):
+        f = db().execute("SELECT airline, flight_num, d_ts FROM flights WHERE flight_id=?",
+                         (r["flight_id"],)).fetchone()
         return {"search_id": r["search_id"], "origin": r["origin"], "dest": r["dest"],
+                "flight_id": r["flight_id"],
+                "flight": {"airline": f["airline"], "flight_num": f["flight_num"],
+                           "departure": iso(f["d_ts"])} if f else None,
                 "origin_airport": airports.get(r["origin"]), "dest_airport": airports.get(r["dest"]),
                 "date_from": r["date_from"], "date_to": r["date_to"],
                 "max_price": r["max_price_cents"] / 100, "airline": r["airline"],
@@ -375,23 +381,40 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
     @login_required
     def saved_create():
         d = body()
-        try:
-            origin = airports.require(d.get("origin"), "origin")
-            dest = airports.require(d.get("dest"), "destination")
-        except airports.AirportError as e:
-            raise ApiError(400, str(e))
+        fid = d.get("flight_id")
+        if fid is not None:  # track one flight: route, date and cabin come from the stored listing
+            if not isinstance(fid, int) or isinstance(fid, bool):
+                raise ApiError(400, "flight_id must be an integer")
+            if not 0 < fid < 2 ** 63:  # outside SQLite's integer range
+                raise ApiError(404, "flight not found")
+            f = visible_flight(fid)
+            day = datetime.fromtimestamp(f["d_ts"], timezone.utc).date().isoformat()
+            d = {"max_price": d.get("max_price"), "passengers": d.get("passengers"), "trip_type": d.get("trip_type"),
+                 "origin": f["origin"], "dest": f["dest"], "date_from": day, "date_to": day, "cabin": f["cabin"]}
+            origin, dest = f["origin"], f["dest"]
+        else:
+            try:
+                origin = airports.require(d.get("origin"), "origin")
+                dest = airports.require(d.get("dest"), "destination")
+            except airports.AirportError as e:
+                raise ApiError(400, str(e))
+            if origin == dest:
+                raise ApiError(400, "origin and dest must differ")
         try:
             max_price = float(d.get("max_price"))
             if not 0 < max_price < 1e7:
                 raise ValueError
         except (TypeError, ValueError):
             raise ApiError(400, "max_price (USD, > 0) is required")
+        dates = {}
         for k in ("date_from", "date_to"):
             if d.get(k):
                 try:
-                    datetime.strptime(d[k], "%Y-%m-%d")
+                    dates[k] = datetime.strptime(d[k], "%Y-%m-%d").date().isoformat()  # zero-padded: compared as text
                 except (TypeError, ValueError):
                     raise ApiError(400, f"{k} must be YYYY-MM-DD")
+        if len(dates) == 2 and dates["date_from"] > dates["date_to"]:
+            raise ApiError(400, "date_from must not be later than date_to")
         cabin = str(d.get("cabin") or "economy").lower()
         max_stops = d.get("max_stops")
         try:
@@ -402,12 +425,12 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
             raise ApiError(400, "invalid cabin or max_stops")
         cur = db().execute(
             """INSERT INTO saved_searches(user_id, origin, dest, date_from, date_to, max_price_cents, airline,
-                                          max_stops, cabin, passengers, trip_type, unsub_token, created_ts)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (g.user["user_id"], origin, dest, d.get("date_from") or None, d.get("date_to") or None,
+                                          max_stops, cabin, passengers, trip_type, unsub_token, created_ts, flight_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (g.user["user_id"], origin, dest, dates.get("date_from"), dates.get("date_to"),
              round(max_price * 100), d.get("airline") or None, max_stops, cabin,
              passengers,
-             "round" if d.get("trip_type") == "round" else "oneway", secrets.token_urlsafe(24), int(clock())))
+             "round" if d.get("trip_type") == "round" else "oneway", secrets.token_urlsafe(24), int(clock()), fid))
         db().commit()
         row = db().execute("SELECT * FROM saved_searches WHERE search_id=?", (cur.lastrowid,)).fetchone()
         return jsonify(search=search_json(row)), 201
@@ -506,12 +529,15 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
         for k, v in d.items():
             if k not in EDITABLE:
                 raise ApiError(400, f"field not editable: {k}")
-            if v is not None and (not isinstance(v, EDITABLE[k]) or isinstance(v, bool)):
+            if v is None:
+                if k in NOT_NULL:
+                    raise ApiError(400, f"{k} is required")
+            elif not isinstance(v, EDITABLE[k]) or isinstance(v, bool):
                 raise ApiError(400, f"invalid value for {k}")
+            elif k == "airline" and not v.strip():  # a blank url is fine: "no link"
+                raise ApiError(400, f"{k} is required")
             updates[k] = v
-        if "cabin" in updates and updates["cabin"] not in CABINS:
-            raise ApiError(400, "invalid cabin")
-        if updates.get("hidden") not in (None, 0, 1) or (updates.get("stops") or 0) < 0:
+        if updates.get("hidden", 0) not in (0, 1) or not 0 <= updates.get("stops", 0) <= 5:
             raise ApiError(400, "invalid hidden or stops")
         if updates:
             sets = ", ".join(f"{k}=?" for k in updates)

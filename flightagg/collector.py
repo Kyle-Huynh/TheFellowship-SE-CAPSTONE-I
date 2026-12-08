@@ -14,17 +14,17 @@ from .models import validate_raw
 log = logging.getLogger(__name__)
 
 
-def _fetch(source, q, attempts, backoff, cancel=None):
-    """One source, one query, up to `attempts` tries. `cancel` ends the retries once the search has answered."""
+def _fetch(source, q, retries, backoff, cancel=None):
+    """One source, one query: 1 try + up to `retries` retries. `cancel` ends the retries once the search has answered."""
     cap = getattr(source, "max_dates", None)  # quota-limited sources only see the first N dates
     if cap and (q.date_to - q.date_from).days + 1 > cap:
         q = replace(q, date_to=q.date_from + timedelta(days=cap - 1))
     cancel = cancel or threading.Event()
-    for i in range(attempts):
+    for i in range(retries + 1):
         try:
             return source.search(q)
         except Exception as e:
-            if i == attempts - 1 or getattr(e, "permanent", False) or cancel.is_set():
+            if i == retries or getattr(e, "permanent", False) or cancel.is_set():
                 raise
             log.warning("source %s attempt %d failed: %s", source.name, i + 1, e)
             if cancel.wait(backoff * 2 ** i):  # search already answered: no more (metered) retries
@@ -138,7 +138,7 @@ def search_many(conn, sources, queries, *, retries=3, backoff=0.25, budget=10.0,
                 cache=None, timing=None):
     """Run several queries (e.g. both legs of a round trip) against every source in ONE parallel fan-out.
 
-    Up to `retries` attempts per source and query, `budget` seconds overall (the wait ends as soon as
+    Up to `retries` retries per source and query after the first try, `budget` seconds overall (the wait ends as soon as
     every fetch has finished). Returns [(flights, source_status)] in query order. A failing or slow
     source only shows up in source_status; flights are USD-priced dicts (hidden listings excluded).
     `timing`, if given, is filled with wall-clock milliseconds per phase.

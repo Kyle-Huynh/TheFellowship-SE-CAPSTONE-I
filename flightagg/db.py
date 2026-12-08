@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS saved_searches(
   trip_type TEXT NOT NULL DEFAULT 'oneway',
   active INTEGER NOT NULL DEFAULT 1,
   unsub_token TEXT NOT NULL UNIQUE,
-  created_ts INTEGER NOT NULL);
+  created_ts INTEGER NOT NULL,
+  flight_id INTEGER REFERENCES flights(flight_id) ON DELETE CASCADE);  -- NULL: track the whole route
 CREATE TABLE IF NOT EXISTS alerts(
   alert_id INTEGER PRIMARY KEY,
   search_id INTEGER NOT NULL REFERENCES saved_searches(search_id) ON DELETE CASCADE,
@@ -80,7 +81,8 @@ CREATE TABLE IF NOT EXISTS api_usage(
 """
 
 # columns added after the first release: (table, column, definition); applied to existing databases
-MIGRATIONS = [("flights", "airline_logo", "TEXT"), ("flights", "booking_token", "TEXT")]
+MIGRATIONS = [("flights", "airline_logo", "TEXT"), ("flights", "booking_token", "TEXT"),
+              ("saved_searches", "flight_id", "INTEGER REFERENCES flights(flight_id) ON DELETE CASCADE")]
 
 
 def connect(path):

@@ -159,11 +159,14 @@ def site_url(f, passengers=1, iata=None):
     return airlines.booking_url(iata, f["origin"], f["dest"], day, passengers) or stored or ""
 
 
+def iso(ts):
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M")
+
+
 def flight_json(f, currency="USD", passengers=1):
     price = round(fx.convert(f["price_cents"] / 100, "USD", currency), 2)
     iata = airlines.resolve_iata(f["flight_num"], f["airline"])
     stored_logo = f.get("airline_logo")
-    iso = lambda ts: datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M")  # noqa: E731
     return {
         "flight_id": f["flight_id"], "flight_num": f["flight_num"], "airline": f["airline"],
         "origin": f["origin"], "dest": f["dest"],
