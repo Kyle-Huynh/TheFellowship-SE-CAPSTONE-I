@@ -192,4 +192,4 @@ Environment variables, or lines in `.env`.
 - Airline logos are hot-linked from Google/SerpAPI (so the Content-Security-Policy allows images from any
   `https` site). Could cache them on our side.
 - Keyboard use, the accessibility tree and touch were checked in headless Chrome with an emulated phone. Not
-  tested with a real screen reader or real touch devices. Some grey and coral text is below 4.5:1 contrast.
+  tested with a real screen reader or real touch devices.
