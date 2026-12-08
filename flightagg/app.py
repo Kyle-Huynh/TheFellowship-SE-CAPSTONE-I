@@ -1,4 +1,5 @@
 """Flask app factory and JSON API."""
+import base64
 import hashlib
 import html
 import os
@@ -31,6 +32,20 @@ BAD_EDIT = {"airline": "The airline name cannot be blank.",
             "url": "The provider link must be a web address starting with http:// or https:// (or left blank).",
             "hidden": "Hidden must be on or off."}
 
+# The page loads airline logos from other https sites and icons from data: URLs, and app.js sets style="" attributes.
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Content-Security-Policy": ("default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; "
+                                "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"),
+}
+# The booking hand-off page posts a form to another site (so no form-action) using this one inline script.
+SUBMIT_SCRIPT = "document.forms[0].submit()"
+POST_PAGE_CSP = ("default-src 'self'; script-src 'sha256-"
+                 + base64.b64encode(hashlib.sha256(SUBMIT_SCRIPT.encode()).digest()).decode()
+                 + "'; base-uri 'none'; frame-ancestors 'none'")
+
 
 class ApiError(Exception):
     def __init__(self, status, message):
@@ -45,9 +60,10 @@ def _post_page(provider, url, post_data):
                      for k, v in parse_qsl(post_data or "", keep_blank_values=True))
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
             f"<title>Opening {esc(provider)}</title></head>"
-            f'<body onload="document.forms[0].submit()"><p>Opening {esc(provider)}&hellip;</p>'
+            f"<body><p>Opening {esc(provider)}&hellip;</p>"
             f'<form method="post" action="{esc(url)}">{fields}'
-            f'<noscript><button type="submit">Continue to {esc(provider)}</button></noscript></form></body></html>')
+            f'<noscript><button type="submit">Continue to {esc(provider)}</button></noscript></form>'
+            f"<script>{SUBMIT_SCRIPT}</script></body></html>")
 
 
 def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, env=None,
@@ -119,6 +135,12 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
                 raise ApiError(403, "Only an administrator can do that.")
             return fn(*a, **kw)
         return wrapper
+
+    @app.after_request
+    def security_headers(resp):
+        for name, value in SECURITY_HEADERS.items():
+            resp.headers.setdefault(name, value)  # keeps the booking hand-off page's own values
+        return resp
 
     @app.teardown_appcontext
     def close_db(_):
@@ -221,17 +243,17 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
         return jsonify(ok=True)
 
     # ---- search ----------------------------------------------------------
-    def dispatch_alerts(flights):
+    def dispatch_alerts(flights, one_traveler):
         """Alert emails can be slow (SMTP): off the request path, one worker, own connection."""
         burl = base_url()
         if alert_pool is None:
-            check_alerts(db(), flights, mailer, burl, clock)
+            check_alerts(db(), flights, mailer, burl, clock, one_traveler)
             return
 
         def job():
             conn = connect(db_path)
             try:
-                check_alerts(conn, flights, mailer, burl, clock)
+                check_alerts(conn, flights, mailer, burl, clock, one_traveler)
             except Exception:
                 app.logger.exception("background alert check failed")
             finally:
@@ -249,7 +271,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
         results = collector.search_many(db(), sources, legs, cache=result_cache, timing=timing, **opts)
         t_collect = time.perf_counter()
         if timing["cache_hits"] < len(legs):  # fresh data: check alerts (cached results were checked already)
-            dispatch_alerts([f for fl, _ in results for f in fl])
+            dispatch_alerts([f for fl, _ in results for f in fl], p.q.passengers == 1)
         t_alerts = time.perf_counter()
         (out, status), back = results[0], []
         if p.return_q:
@@ -370,7 +392,7 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
             return redirect(o["url"], 302)
         resp = Response(_post_page(o["provider"], o["url"], o["post_data"]), mimetype="text/html")
         resp.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
-                             "X-Content-Type-Options": "nosniff"})
+                             "Content-Security-Policy": POST_PAGE_CSP})
         return resp
 
     @app.get("/api/flights/<int:fid>/history")
@@ -551,10 +573,14 @@ def create_app(db_path="flights.db", sources=None, mailer=None, testing=False, e
     @app.delete("/api/admin/price-records/<int:rid>")
     @admin_required
     def admin_delete_record(rid):
-        cur = db().execute("DELETE FROM price_records WHERE rec_id=?", (rid,))
-        db().commit()
-        if not cur.rowcount:
+        rec = db().execute("SELECT flight_id, price_cents FROM price_records WHERE rec_id=?", (rid,)).fetchone()
+        if not rec:
             raise ApiError(404, "That price record has already been deleted.")
+        db().execute("DELETE FROM price_records WHERE rec_id=?", (rid,))
+        # an alert sent about the bad price must not keep the search quiet
+        db().execute("DELETE FROM alerts WHERE flight_id=? AND price_cents=?", (rec["flight_id"], rec["price_cents"]))
+        db().commit()
+        result_cache.clear()  # cached results may still hold the bad price
         return jsonify(ok=True)
 
     def get_flight(fid):

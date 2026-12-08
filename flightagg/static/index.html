@@ -79,7 +79,7 @@
       </div>
     </div>
 
-    <div class="wrap results" id="results" aria-live="polite"></div>
+    <div class="wrap results" id="results"></div>
   </section>
 
   <section id="view-saved" hidden aria-label="Saved searches">
@@ -104,7 +104,8 @@
 <footer class="foot"><div class="wrap">Fellowship Flights &middot; Prices are collected from third-party sources and may change before you book.</div></footer>
 
 <div id="modalRoot"></div>
-<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<div class="toasts" id="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
+<div class="sr" id="srStatus" role="status"></div>
 <script src="/static/app.js"></script>
 </body>
 </html>

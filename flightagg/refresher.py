@@ -19,11 +19,12 @@ class Refresher:
         self._stop = threading.Event()
 
     def run_once(self):
+        """One check cycle. Returns the number of alerts sent."""
         # quota-limited sources (e.g. serpapi) sit out a cycle once their guard is hit
         sources = [s for s in self.sources if not getattr(s, "quota_exhausted", lambda: False)()]
         if not sources:
             log.info("refresh skipped: no source has quota left")
-            return
+            return 0
         today = datetime.fromtimestamp(self.clock()).date()  # local date, same as app.py
         conn = connect(self.db_path)
         try:
@@ -41,7 +42,7 @@ class Refresher:
                 except Exception:
                     log.exception("refresh failed for %s-%s", r["origin"], r["dest"])
             # once per cycle: overlapping date ranges must not email a route search twice
-            check_alerts(conn, found, self.mailer, self.base_url, self.clock)
+            return check_alerts(conn, found, self.mailer, self.base_url, self.clock)
         finally:
             conn.close()
 

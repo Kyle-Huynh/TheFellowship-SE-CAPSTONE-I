@@ -180,16 +180,25 @@ async function api(path, { method = 'GET', body, signal } = {}) {
 }
 
 /* ============================== toast ============================== */
+// One live region that is always in the page: regions inserted together with their text are often not read out.
+let sayTimer = 0;
+function announce(text) {
+  const box = $('#srStatus');
+  box.textContent = '';
+  clearTimeout(sayTimer);
+  sayTimer = setTimeout(() => { box.textContent = text; }, 100);
+}
 function toast(msg, { kind, action } = {}) {
   const box = $('#toasts');
   const t = el('div', { class: 'toast' + (kind === 'bad' ? ' bad' : '') }, el('span', { text: msg }));
-  if (action) t.append(el('button', { type: 'button', text: action.label, onclick: () => { t.remove(); action.fn(); } }));
+  if (action) t.append(el('button', { type: 'button', text: action.label, onclick: () => { t.remove(); action.fn(); $('#main').focus({ preventScroll: true }); } }));
   box.append(t);
   setTimeout(() => t.remove(), action ? 9000 : 5000);
 }
 
 /* ============================== modal ============================== */
 let modal = null;
+const MODAL_BEHIND = ['.skip', '.topbar', '#main', '.foot'];
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 function openModal({ wide = false, onClose } = {}) {
   closeModal(true);
@@ -197,28 +206,31 @@ function openModal({ wide = false, onClose } = {}) {
   const dialog = el('div', { class: 'dialog' + (wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true' });
   const overlay = el('div', { class: 'overlay' }, dialog);
   overlay.addEventListener('mousedown', e => { if (e.target === overlay) closeModal(); });
-  overlay.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { e.stopPropagation(); closeModal(); }
+  // on document, not the overlay: a button disabled while submitting drops focus to <body>
+  const onKey = e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeModal(); }
     else if (e.key === 'Tab') {
       const f = $$(FOCUSABLE, dialog).filter(n => n.offsetParent !== null);
       if (!f.length) return;
-      const first = f[0], last = f[f.length - 1];
-      if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      const first = f[0], last = f[f.length - 1], out = !dialog.contains(document.activeElement);
+      if (e.shiftKey && (out || document.activeElement === first)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (out || document.activeElement === last)) { e.preventDefault(); first.focus(); }
     }
-  });
+  };
+  document.addEventListener('keydown', onKey);
   $('#modalRoot').append(overlay);
   document.body.style.overflow = 'hidden';
-  for (const s of ['.topbar', '#main', '.foot']) { const n = $(s); if (n) n.inert = true; }
-  modal = { overlay, dialog, prev, onClose };
+  for (const s of MODAL_BEHIND) { const n = $(s); if (n) n.inert = true; }
+  modal = { overlay, dialog, prev, onClose, onKey };
   return dialog;
 }
 function closeModal(silent) {
   if (!modal) return;
   const m = modal; modal = null;
+  document.removeEventListener('keydown', m.onKey);
   m.overlay.remove();
   document.body.style.overflow = '';
-  for (const s of ['.topbar', '#main', '.foot']) { const n = $(s); if (n) n.inert = false; }
+  for (const s of MODAL_BEHIND) { const n = $(s); if (n) n.inert = false; }
   if (!silent && m.prev && document.contains(m.prev)) m.prev.focus();
   if (m.onClose) m.onClose();
 }
@@ -227,14 +239,15 @@ function focusFirst(dialog) {
   if (t) t.focus();
 }
 function dlgHead(dialog, { ic, amber, eyebrow, title, desc }) {
-  const tid = nid('dt');
+  const tid = nid('dt'), did = nid('dd');
   dialog.setAttribute('aria-labelledby', tid);
+  if (desc) dialog.setAttribute('aria-describedby', did); else dialog.removeAttribute('aria-describedby');
   dialog.replaceChildren(
     el('button', { type: 'button', class: 'dlg-x', 'aria-label': 'Close dialog', onclick: () => closeModal() }, icon('x', 13, 2.6)),
     el('div', { class: 'dlg-ic' + (amber ? ' amber' : ''), 'aria-hidden': 'true' }, icon(ic, 18)),
     el('p', { class: 'dlg-eyebrow', text: eyebrow }),
     el('h2', { class: 'dlg-title', id: tid, text: title }),
-    desc ? el('p', { class: 'dlg-desc', text: desc }) : null,
+    desc ? el('p', { class: 'dlg-desc', id: did, text: desc }) : null,
   );
 }
 function labeled(label, input, optional) {
@@ -243,6 +256,11 @@ function labeled(label, input, optional) {
   return el('div', null, el('label', { class: 'lbl', for: id }, label, optional ? el('em', { text: ' (optional)' }) : null), input);
 }
 const inp = (attrs) => el('input', { class: 'inp', ...attrs });
+// Re-enable a submit button; while it was disabled the browser moved focus to <body>.
+function idle(btn, label) {
+  btn.disabled = false; btn.replaceChildren(label);
+  if (document.activeElement === document.body) btn.focus();
+}
 
 /* ============================== auth ============================== */
 function updateAuth() {
@@ -262,9 +280,9 @@ function openAuth(mode = 'signin', opts = {}) {
   const dialog = openModal();
   const render = (m, extra = {}) => {
     const msg = el('div', { class: 'dlg-msg err', role: 'alert', hidden: true });
-    const note = extra.notice ? el('div', { class: 'dlg-msg ok', role: 'status', text: extra.notice }) : null;
+    const note = extra.notice ? el('div', { class: 'dlg-msg ok', id: nid('note'), role: 'status', text: extra.notice }) : null;
     const showErr = t => { msg.textContent = t; msg.hidden = false; };
-    const busy = (btn, on, label) => { btn.disabled = on; btn.replaceChildren(on ? el('span', { class: 'spinner' }) : label); };
+    const busy = (btn, on, label) => { if (!on) return idle(btn, label); btn.disabled = true; btn.replaceChildren(el('span', { class: 'spinner' })); };
     const swap = (to, label) => el('button', { type: 'button', class: 'btn btn-outline btn-block', text: label, onclick: () => render(to) });
 
     if (m === 'signin') {
@@ -272,6 +290,7 @@ function openAuth(mode = 'signin', opts = {}) {
       const email = inp({ type: 'email', placeholder: 'you@example.com', autocomplete: 'email', required: true });
       const pw = inp({ type: 'password', placeholder: 'At least 8 characters', autocomplete: 'current-password', required: true });
       const go = el('button', { type: 'submit', class: 'btn btn-coral btn-block' }, 'Sign in');
+      if (note) email.setAttribute('aria-describedby', note.id); // read out when the field takes focus
       dialog.append(el('form', { class: 'dlg-form', novalidate: true, onsubmit: async e => {
         e.preventDefault(); msg.hidden = true;
         if (!email.value.trim() || !pw.value) return showErr('Enter your email and password.');
@@ -328,13 +347,18 @@ function openAuth(mode = 'signin', opts = {}) {
         } catch (er) { busy(go, false, 'Set new password'); showErr(er.message); }
       } }, labeled('New password', pw), msg, go));
     }
+    $$('input', dialog).forEach(i => i.addEventListener('input', () => i.removeAttribute('aria-invalid')));
     focusFirst(dialog);
   };
   const authed = (user, fresh) => {
+    const prev = modal && modal.prev;
     S.user = user; updateAuth(); closeModal(true);
     if (!S.base) renderEmpty(); // no results on screen: drop the "Sign in to search" panel
     toast(fresh ? `Welcome, ${user.name || user.email}. Your account is ready.` : `Signed in as ${user.email}`);
+    // back to what opened the dialog, but never onto the header button: it now says "Log out"
+    if (prev && prev !== $('#authBtn') && document.contains(prev)) prev.focus({ preventScroll: true });
     if (opts.onSuccess) opts.onSuccess(); else if (S.view === 'saved' || S.view === 'history') loadSaved();
+    if (!modal && document.activeElement === document.body) $('#main').focus({ preventScroll: true });
   };
   render(mode);
 }
@@ -364,6 +388,7 @@ function route() {
   }
   let v = Object.keys(VIEWS).find(k => VIEWS[k] === hash) || 'flights';
   if (v === 'admin' && !(S.user && S.user.role === 'admin')) v = 'flights';
+  if ($('#filters.open')) toggleFilters(false); // e.g. the phone's Back button: do not leave the page inert
   S.view = v;
   for (const id of ['flights', 'saved', 'admin']) $(`#view-${id}`).hidden = (id !== (v === 'history' ? 'saved' : v));
   $$('.nav-link').forEach(b => { if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
@@ -573,7 +598,7 @@ function initForm() {
     form.swap.classList.toggle('spin');
   });
   $('#searchForm').addEventListener('submit', e => { e.preventDefault(); if (!searching) runSearch({ fresh: true }); }); // an explicit Search always refreshes
-  for (const k of ['depart', 'ret']) form[k].addEventListener('input', () => { form[k].closest('.field').classList.remove('invalid'); form.searchError.hidden = true; });
+  for (const k of ['depart', 'ret']) form[k].addEventListener('input', () => { form[k].closest('.field').classList.remove('invalid'); form[k].removeAttribute('aria-invalid'); form.searchError.hidden = true; });
   for (const k of ['origin', 'dest']) form[k].addEventListener('input', () => { form.searchError.hidden = true; });
   syncTrip();
 }
@@ -584,7 +609,7 @@ function syncTrip() {
 }
 function formError(msg, ...fields) {
   form.searchError.textContent = msg; form.searchError.hidden = false;
-  fields.forEach(f => f.closest('.field').classList.add('invalid'));
+  fields.forEach(f => { f.closest('.field').classList.add('invalid'); f.setAttribute('aria-invalid', 'true'); f.setAttribute('aria-describedby', 'searchError'); });
   if (fields[0]) fields[0].focus();
   return null;
 }
@@ -599,6 +624,7 @@ function airportValue(f) {
 function readForm() {
   form.searchError.hidden = true;
   $$('.field.invalid').forEach(n => n.classList.remove('invalid'));
+  for (const n of [form.depart, form.ret]) { n.removeAttribute('aria-invalid'); n.removeAttribute('aria-describedby'); }
   const O = acFields.origin, D = acFields.dest;
   O.clearError(); D.clearError();
   const origin = airportValue(O), dest = airportValue(D);
@@ -659,9 +685,12 @@ const results = () => $('#results');
 const TABS = [['best', 'Best', 'best'], ['cheapest', 'Cheapest', 'price'], ['fastest', 'Fastest', 'duration']];
 const POPULAR = [['JFK', 'LHR'], ['LAX', 'HND'], ['SFO', 'CDG'], ['ORD', 'MIA'], ['BOS', 'DUB']];
 
+// A control that is about to be replaced by new results hands focus to the Search button.
+const keepFocus = () => form.searchBtn.focus({ preventScroll: true });
 function renderEmpty(message) {
   S.base = null;
-  const pop = el('div', { class: 'pop' }, POPULAR.map(([a, b]) => el('button', { type: 'button', text: `${a} to ${b}`, onclick: () => { acFields.origin.setCode(a); acFields.dest.setCode(b); runSearch(); } })));
+  lockBehindFilters(false);
+  const pop = el('div', { class: 'pop' }, POPULAR.map(([a, b]) => el('button', { type: 'button', text: `${a} to ${b}`, onclick: () => { acFields.origin.setCode(a); acFields.dest.setCode(b); keepFocus(); runSearch(); } })));
   results().replaceChildren(el('div', { class: 'empty' },
     el('div', { class: 'empty-ic' }, icon('plane', 22)),
     el('h2', { text: S.user ? 'Where to next?' : 'Sign in to search flights' }),
@@ -678,19 +707,25 @@ function skeletonCard() {
     el('div', { class: 'sk-price' }, sk('w50 h22'), sk('w35'), sk('w100 h34')));
 }
 function renderLoading() {
+  lockBehindFilters(false);
+  announce('Searching all sources...');
   results().replaceChildren(
-    el('div', { class: 'sk-head' }, el('p', { class: 'res-meta', role: 'status', text: 'Searching all sources...' }), el('button', { type: 'button', class: 'link-btn', text: 'Cancel', onclick: cancelSearch })),
+    el('div', { class: 'sk-head' }, el('p', { class: 'res-meta', text: 'Searching all sources...' }), el('button', { type: 'button', class: 'link-btn', text: 'Cancel', onclick: cancelSearch })),
     el('p', { class: 'slow-hint', id: 'slowHint', role: 'status' }),
     ...[1, 2, 3, 4].map(skeletonCard));
 }
 function cancelSearch() {
   abortSearch(); S.req++; S.q = null;
   renderEmpty('Search cancelled. Choose your route and dates above to try again.');
+  form.searchBtn.focus();
+  announce('Search cancelled.');
 }
 function renderError(msg) {
+  lockBehindFilters(false);
+  announce(`We could not complete that search. ${msg}`);
   results().replaceChildren(el('div', { class: 'empty' },
     el('h2', { text: 'We could not complete that search' }), el('p', { text: msg }),
-    el('button', { type: 'button', class: 'btn btn-coral', text: 'Try again', onclick: () => runSearch({ reuseQuery: true, fresh: true }) })));
+    el('button', { type: 'button', class: 'btn btn-coral', text: 'Try again', onclick: () => { keepFocus(); runSearch({ reuseQuery: true, fresh: true }); } })));
 }
 
 function buildParams() {
@@ -777,6 +812,8 @@ async function runSearch(opts = {}) {
     S.data = d;
     if (!keep) { adoptResolved(d); S.base = makeBase(d); renderShell(); }
     renderList();
+    const n = (d.flights || []).length + (d.return_flights || []).length;
+    announce(`${n ? `${plural(n, 'flight')} found` : 'No flights match'}.${!keep && S.q.note ? ` ${S.q.note}` : ''}`);
     if (!keep) results().scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   const hit = opts.fresh ? null : cacheGet(key);
@@ -826,10 +863,10 @@ function renderShell() {
   if (q.flex_days) meta.push(`Flexible ±${q.flex_days} days`);
   const filtersBtn = el('button', { type: 'button', class: 'btn btn-outline btn-sm', id: 'filtersBtn', 'aria-expanded': 'false', 'aria-controls': 'filters', onclick: () => toggleFilters(true) }, icon('filter', 14), 'Filters', el('span', { id: 'filtersCount' }));
   results().replaceChildren(
-    el('div', { class: 'res-eyebrow' }, q.origin.toUpperCase(), icon('arrow', 11, 2.6), q.dest.toUpperCase()),
+    el('div', { class: 'res-eyebrow' }, q.origin.toUpperCase(), icon('arrow', 11, 2.6), el('span', { class: 'sr', text: ' to ' }), q.dest.toUpperCase()),
     el('h2', { class: 'res-title', text: `${q.originName || airportCity(q.origin)} to ${q.destName || airportCity(q.dest)}` }),
     el('p', { class: 'res-meta', text: meta.join(' · ') }),
-    q.note ? el('div', { class: 'banner', role: 'status', style: 'margin-top:12px', text: q.note }) : '',
+    q.note ? el('div', { class: 'banner', style: 'margin-top:12px', text: q.note }) : '',
     el('div', { class: 'res-layout' },
       el('aside', { class: 'filters', id: 'filters', 'aria-label': 'Filters' }),
       el('div', { class: 'res-main' }, el('div', { class: 'mobile-bar' }, filtersBtn), el('p', { class: 'slow-hint', id: 'slowHint', role: 'status' }), el('div', { id: 'listWrap' }))),
@@ -837,12 +874,21 @@ function renderShell() {
   renderFilters();
 }
 
+// On narrow screens the filters cover the whole page, so everything behind them is made inert.
+const narrow = window.matchMedia('(max-width: 960px)');
+function lockBehindFilters(on) {
+  for (const s of ['.skip', '.topbar', '.hero', '.res-main', '.foot']) { const n = $(s); if (n) n.inert = on; }
+}
 function toggleFilters(open) {
   const a = $('#filters'); if (!a) return;
   a.classList.toggle('open', open);
   $('#filtersBtn').setAttribute('aria-expanded', String(open));
+  if (open && narrow.matches) { a.setAttribute('role', 'dialog'); a.setAttribute('aria-modal', 'true'); }
+  else { a.removeAttribute('role'); a.removeAttribute('aria-modal'); }
+  lockBehindFilters(open && narrow.matches);
   if (open) $('.filters-close', a).focus(); else $('#filtersBtn').focus();
 }
+narrow.addEventListener('change', () => { if (!narrow.matches && $('#filters.open')) toggleFilters(false); });
 
 function renderFilters() {
   const aside = $('#filters'), base = S.base, f = S.f, cur = S.currency;
@@ -887,15 +933,15 @@ function renderFilters() {
 
   aside.replaceChildren(
     el('div', { class: 'filters-head' }, el('h2', { text: 'Filters' }),
-      el('button', { type: 'button', class: 'link-btn', text: 'Reset', onclick: () => { S.f = freshFilters(); renderFilters(); updateCount(); runSearch({ keepFacets: true }); } }),
-      el('button', { type: 'button', class: 'dlg-x filters-close', 'aria-label': 'Close filters', style: 'position:static', onclick: () => toggleFilters(false) }, icon('x', 13, 2.6))),
+      el('button', { type: 'button', class: 'link-btn', text: 'Reset', 'aria-label': 'Reset filters', onclick: () => { S.f = freshFilters(); renderFilters(); $('.filters-head .link-btn').focus(); updateCount(); runSearch({ keepFacets: true }); } }),
+      el('button', { type: 'button', class: 'dlg-x filters-close', 'aria-label': 'Close filters', style: 'position:relative;top:0;right:0', onclick: () => toggleFilters(false) }, icon('x', 13, 2.6))),
     group('Stops', stopsOpts),
     group('Departure time', el('div', { class: 'range-row', style: 'margin:0 0 2px' }, el('span', { text: 'Earliest' }), tA), sa, el('div', { class: 'range-row' }, el('span', { text: 'Latest' }), tB), sb),
     group('Airlines', airlines),
     priceBlock,
     el('div', { class: 'filters-apply' }, el('button', { type: 'button', class: 'btn btn-coral btn-block', text: 'Show results', onclick: () => toggleFilters(false) })),
   );
-  aside.addEventListener('keydown', e => { if (e.key === 'Escape' && aside.classList.contains('open')) toggleFilters(false); });
+  aside.onkeydown = e => { if (e.key === 'Escape' && aside.classList.contains('open')) toggleFilters(false); };
   updateCount();
 }
 function updateCount() {
@@ -945,21 +991,19 @@ function renderList() {
     status,
   ];
   if (ss.length && !okN) parts.push(el('div', { class: 'banner bad', role: 'alert', text: 'No source responded. Try again in a moment.' }));
-  parts.push(el('p', { class: 'sr', role: 'status', text: `${plural(total, 'flight')} found` }));
-
   if (!total) {
     parts.push(el('div', { class: 'empty' }, el('h2', { text: 'No flights match' }),
       el('p', { text: activeFilterCount() ? 'Try loosening your filters, or choose different dates.' : 'No sources returned flights for this route and date. Try nearby dates or turn on flexible dates.' }),
-      activeFilterCount() ? el('button', { type: 'button', class: 'btn btn-coral', text: 'Reset filters', onclick: () => { S.f = freshFilters(); renderFilters(); runSearch({ keepFacets: true }); } }) : null));
+      activeFilterCount() ? el('button', { type: 'button', class: 'btn btn-coral', text: 'Reset filters', onclick: () => { S.f = freshFilters(); renderFilters(); const h = $('.res-title'); h.tabIndex = -1; h.focus({ preventScroll: true }); runSearch({ keepFacets: true }); } }) : null));
   } else {
     const round = S.q.trip_type === 'round';
     const tags = computeTags(fl);
-    if (round) parts.push(el('div', { class: 'leg-head' }, 'Outbound', el('span', { text: `${S.q.origin} to ${S.q.dest} · ${fmtShort(S.q.date)}` })));
+    if (round) parts.push(el('h3', { class: 'leg-head' }, 'Outbound', el('span', { text: `${S.q.origin} to ${S.q.dest} · ${fmtShort(S.q.date)}` })));
     if (!fl.length) parts.push(el('div', { class: 'empty' }, el('p', { text: activeFilterCount() ? 'No outbound flights match these filters.' : 'No outbound flights were found for this date.' })));
     parts.push(...fl.slice(0, S.page.out).map(f => flightCard(f, { tag: tags.get(f.flight_id), leg: round ? 'Outbound' : 'One way' })));
     if (fl.length > S.page.out) parts.push(moreBtn(fl.length - S.page.out, () => { S.page.out += 20; renderList(); }));
     if (round) {
-      parts.push(el('div', { class: 'leg-head' }, 'Return', el('span', { text: `${S.q.dest} to ${S.q.origin} · ${fmtShort(S.q.return_date)}` })));
+      parts.push(el('h3', { class: 'leg-head' }, 'Return', el('span', { text: `${S.q.dest} to ${S.q.origin} · ${fmtShort(S.q.return_date)}` })));
       if (!rf.length) parts.push(el('div', { class: 'empty' }, el('p', { text: activeFilterCount() ? 'No return flights match these filters.' : 'No return flights were found for this date.' })));
       parts.push(...rf.slice(0, S.page.ret).map(f => flightCard(f, { leg: 'Return' })));
       if (rf.length > S.page.ret) parts.push(moreBtn(rf.length - S.page.ret, () => { S.page.ret += 20; renderList(); }));
@@ -968,7 +1012,11 @@ function renderList() {
   }
   w.replaceChildren(...parts);
 }
-const moreBtn = (n, fn) => el('div', { style: 'text-align:center;margin:4px 0 14px' }, el('button', { type: 'button', class: 'btn btn-outline', text: `Show ${n} more`, onclick: fn }));
+const moreBtn = (n, fn) => el('div', { style: 'text-align:center;margin:4px 0 14px' }, el('button', { type: 'button', class: 'btn btn-outline', text: `Show ${n} more`, onclick: e => {
+  const row = e.currentTarget.parentNode, i = Array.from(row.parentNode.children).indexOf(row);
+  fn(); // re-renders the list: move focus to the first newly shown flight
+  const card = $('#listWrap').children[i], b = card && card.querySelector('button'); if (b) b.focus();
+} }));
 
 function computeTags(fl) {
   const tags = new Map();
@@ -1000,7 +1048,7 @@ function airlineMark(name, logo, small) {
   if (!u || badLogos.has(u)) return badge(name, small);
   const px = small ? 14 : 20;
   const box = el('div', { class: 'badge logo' + (small ? ' sm' : '') },
-    el('img', { onerror: () => { badLogos.add(u); box.replaceWith(badge(name, small)); }, src: u, alt: `${name} logo`, width: px, height: px, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }));
+    el('img', { onerror: () => { badLogos.add(u); box.replaceWith(badge(name, small)); }, src: u, alt: '', width: px, height: px, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }));
   return box;
 }
 const stopsText = n => (n === 0 ? 'Direct' : plural(n, 'stop'));
@@ -1018,9 +1066,10 @@ function flightCard(f, { tag, leg }) {
 
   const detId = nid('hist');
   const hist = el('div', { id: detId, hidden: true });
-  const det = el('button', { type: 'button', class: 'det-btn', 'aria-expanded': 'false', 'aria-controls': detId, onclick: () => {
+  const who = `${f.airline} ${f.flight_num}`;
+  const det = el('button', { type: 'button', class: 'det-btn', 'aria-expanded': 'false', 'aria-controls': detId, 'aria-label': `Details & price history, ${who}`, onclick: () => {
     const open = hist.hidden;
-    hist.hidden = !open; det.setAttribute('aria-expanded', String(open)); label.textContent = open ? 'Hide details' : 'Details & price history';
+    hist.hidden = !open; det.setAttribute('aria-expanded', String(open)); label.textContent = open ? 'Hide details' : 'Details & price history'; det.setAttribute('aria-label', `${label.textContent}, ${who}`);
     if (open && !hist.dataset.loaded) { hist.dataset.loaded = '1'; loadHistory(f, hist); }
   } }, el('span', { text: 'Details & price history' }), icon('chev', 12, 2.6));
   const label = det.firstChild;
@@ -1048,7 +1097,7 @@ function flightCard(f, { tag, leg }) {
         el('div', { class: 'leg-mid' }, el('div', { class: 'leg-dur', text: fmtDur(f.duration_min) }), line, el('div', { class: 'leg-stops', text: `${stopsText(f.stops)} · ${f.flight_num}` })),
         el('div', { class: 'leg-arr' }, el('div', { class: 'leg-t' }, fmtTime(f.arrival), dayOff > 0 ? el('sup', { text: `+${dayOff}` }) : null), el('div', { class: 'leg-ap', text: f.dest }))),
       el('div', { class: 'chips' }, chips),
-      el('div', { class: 'card-foot' }, det, el('button', { type: 'button', class: 'rep-btn', onclick: () => openReport(f) }, icon('flag', 12), 'Report')),
+      el('div', { class: 'card-foot' }, det, el('button', { type: 'button', class: 'rep-btn', 'aria-label': `Report ${who}`, onclick: () => openReport(f) }, icon('flag', 12), 'Report')),
       hist),
     el('div', { class: 'price-panel' },
       tag ? el('span', { class: `tag ${tag}`, text: tagText[tag] }) : null,
@@ -1057,7 +1106,7 @@ function flightCard(f, { tag, leg }) {
       el('div', { class: 'price-per', text: 'per traveler' }),
       S.q && S.q.passengers > 1 ? el('div', { class: 'price-total', text: `${money(f.total_price, cur, 0.005 * S.q.passengers + 1e-6)} total` }) : null,
       provider,
-      el('button', { type: 'button', class: 'btn btn-outline btn-track', onclick: () => openTrack(f) }, icon('bell', 12), 'Track price'),
+      el('button', { type: 'button', class: 'btn btn-outline btn-track', 'aria-label': `Track price, ${who}`, onclick: () => openTrack(f) }, icon('bell', 12), 'Track price'),
       f.website ? el('div', { class: 'via', text: `via ${f.website}` }) : null));
 }
 
@@ -1075,14 +1124,16 @@ async function loadHistory(f, box) {
     if (!days.length) { box.replaceChildren(el('div', { class: 'hist' }, air, head, el('p', { class: 'hist-empty', text: 'No price history has been recorded for this flight yet.' }))); return; }
     const vals = days.map(x => x.price * rate), lo = Math.min(...vals), hi = Math.max(...vals);
     const bars = el('div', { class: 'bars', role: 'list' }), lbls = el('div', { class: 'bar-lbls', 'aria-hidden': 'true' });
+    const pickedDay = el('p', { class: 'hist-note picked', 'aria-hidden': 'true' }); // screen readers get the bar's own label
     days.forEach((x, i) => {
       const pct = hi === lo ? 70 : 38 + 62 * (vals[i] - lo) / (hi - lo);
       const last = i === days.length - 1;
       const wd = DAYS[new Date(dateUTC(x.date)).getUTCDay()];
-      bars.append(el('div', { class: 'bar' + (last ? ' last' : ''), role: 'listitem', tabindex: '0', style: `height:${pct}%`, title: `${fmtShort(x.date)}: ${money(vals[i], cur)}`, 'aria-label': `${fmtShort(x.date)}: ${money(vals[i], cur)}${last ? ' (latest)' : ''}` }));
+      const text = `${fmtShort(x.date)}: ${money(vals[i], cur)}`, show = () => { pickedDay.textContent = text; };
+      bars.append(el('div', { class: 'bar' + (last ? ' last' : ''), role: 'listitem', tabindex: '0', style: `height:${pct}%`, title: text, 'aria-label': `${text}${last ? ' (latest)' : ''}`, onclick: show, onfocus: show }));
       lbls.append(el('span', { class: last ? 'last' : '', text: last ? money(vals[i], cur) : wd }));
     });
-    box.replaceChildren(el('div', { class: 'hist' }, air, head, bars, lbls, note));
+    box.replaceChildren(el('div', { class: 'hist' }, air, head, bars, lbls, pickedDay, note));
   } catch (e) {
     if (e.status === 401) { S.user = null; updateAuth(); }
     box.replaceChildren(el('div', { class: 'hist' }, el('p', { class: 'hist-empty', role: 'alert', text: e.message })));
@@ -1186,7 +1237,7 @@ function openTrack(f) {
       toast(`Price alert created for ${what} at ${money(v, 'USD')} or less per traveler.`, { action: { label: 'View', fn: () => navigate('saved') } });
     } catch (er) {
       if (er.status === 401) { closeModal(true); return needLogin(() => openTrack(f)); }
-      go.disabled = false; go.replaceChildren('Create price alert'); msg.textContent = er.message; msg.hidden = false;
+      idle(go, 'Create price alert'); msg.textContent = er.message; msg.hidden = false;
     }
   } }, el('fieldset', { class: 'choices' }, el('legend', { class: 'lbl', text: 'What should we watch?' }),
     choice(one, 'This flight only', `${f.airline} ${f.flight_num} \u00b7 ${fmtDay(day)}, ${fmtTime(f.departure)}`),
@@ -1250,7 +1301,7 @@ function openTrackRoute() {
         const again = $('#trackRouteBtn'); if (again) again.focus();
       } catch (er) {
         if (er.status === 401) { closeModal(true); return needLogin(() => { loadSaved(); openTrackRoute(); }); }
-        go.disabled = false; go.replaceChildren('Create price alert');
+        idle(go, 'Create price alert');
         // a message quoting what was typed in an airport box belongs under that box
         const bad = [O, D].find(a => !a.code && er.message.includes(`'${a.input.value.trim().slice(0, 40)}'`));
         if (bad) { bad.showError(er.message); bad.input.focus(); } else fail(er.message, er.message.includes('an airline called') ? airline : null);
@@ -1286,7 +1337,7 @@ function openReport(f) {
       toast(d && d.duplicate ? 'You already reported this listing. It is still under review.' : 'Thanks. An administrator will review this listing.');
     } catch (er) {
       if (er.status === 401) { closeModal(true); return needLogin(() => openReport(f)); }
-      go.disabled = false; go.replaceChildren('Submit report'); msg.textContent = er.message; msg.hidden = false;
+      idle(go, 'Submit report'); msg.textContent = er.message; msg.hidden = false;
     }
   } }, labeled('Reason', reason), labeled('Additional details', details), msg, go));
   reason.focus();
@@ -1316,7 +1367,7 @@ async function loadSaved() {
   if (!list.length) {
     body.replaceChildren(el('div', { class: 'empty' }, el('div', { class: 'empty-ic' }, icon('bell', 22)), el('h2', { text: 'No saved searches yet' }),
       el('p', { text: 'Track a route here, or search for a flight and choose "Track price". We email you when the fare drops.' }),
-      el('div', { class: 'empty-acts' }, trackBtn(), el('button', { type: 'button', class: 'btn btn-outline', text: 'Search flights', onclick: () => navigate('flights') }))));
+      el('div', { class: 'empty-acts' }, trackBtn(), el('button', { type: 'button', class: 'btn btn-outline', text: 'Search flights', onclick: () => { navigate('flights'); $('#main').focus({ preventScroll: true }); } }))));
     return;
   }
   body.replaceChildren(el('div', { class: 'toolbar' }, el('span', { class: 'count', id: 'savedCount', text: savedCount(list.length) }), trackBtn()),
@@ -1359,24 +1410,31 @@ function savedCard(s, hist) {
   const card = el('div', { class: 's-card' + (s.active ? '' : ' off') });
   const sw = el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(!!s.active), 'aria-label': `Alerts for ${subject}`, onclick: async () => {
     sw.disabled = true;
-    try { const r = await api(`/api/saved-searches/${s.search_id}`, { method: 'PATCH', body: { active: !s.active } }); Object.assign(s, r.search || { active: !s.active }); card.replaceWith(savedCard(s, hist)); }
-    catch (e) { sw.disabled = false; toast(e.message, { kind: 'bad' }); }
+    try { const r = await api(`/api/saved-searches/${s.search_id}`, { method: 'PATCH', body: { active: !s.active } }); Object.assign(s, r.search || { active: !s.active }); const next = savedCard(s, hist); card.replaceWith(next); $('.switch', next).focus(); }
+    catch (e) { sw.disabled = false; sw.focus(); toast(e.message, { kind: 'bad' }); }
   } }, el('span', { class: 'trk' }), el('span', { text: s.active ? 'Active' : 'Paused' }));
   let armed = false, timer;
-  const del = el('button', { type: 'button', class: 'btn btn-danger btn-sm', text: 'Delete', onclick: async () => {
-    if (!armed) { armed = true; del.textContent = 'Confirm delete'; timer = setTimeout(() => { armed = false; del.textContent = 'Delete'; }, 4000); return; }
+  const armDel = on => { armed = on; del.textContent = on ? 'Confirm delete' : 'Delete'; del.setAttribute('aria-label', `${del.textContent} saved search ${subject}`); };
+  const del = el('button', { type: 'button', class: 'btn btn-danger btn-sm', text: 'Delete', 'aria-label': `Delete saved search ${subject}`, onclick: async () => {
+    if (!armed) { armDel(true); announce('Press again to confirm delete.'); timer = setTimeout(() => armDel(false), 4000); return; }
     clearTimeout(timer); del.disabled = true;
-    try { await api(`/api/saved-searches/${s.search_id}`, { method: 'DELETE' }); card.remove(); toast('Saved search deleted.'); const left = $$('.s-card', $('#savedBody')).length; if (!left) loadSaved(); else $('#savedCount').textContent = savedCount(left); }
-    catch (e) { del.disabled = false; toast(e.message, { kind: 'bad' }); }
+    try {
+      await api(`/api/saved-searches/${s.search_id}`, { method: 'DELETE' });
+      const near = card.nextElementSibling || card.previousElementSibling;
+      card.remove(); toast('Saved search deleted.');
+      const left = $$('.s-card', $('#savedBody')).length;
+      if (!left) await loadSaved(); else $('#savedCount').textContent = savedCount(left);
+      const next = left && near ? $('.switch', near) : $('#trackRouteBtn'); if (next) next.focus();
+    } catch (e) { del.disabled = false; del.focus(); toast(e.message, { kind: 'bad' }); }
   } });
-  const runIt = el('button', { type: 'button', class: 'btn btn-outline btn-sm', text: hist ? 'View fares & history' : 'Search route', onclick: () => {
+  const runIt = el('button', { type: 'button', class: 'btn btn-outline btn-sm', text: hist ? 'View fares & history' : 'Search route', 'aria-label': `${hist ? 'View fares & history' : 'Search route'}, ${subject}`, onclick: () => {
     const { date, note } = savedDate(s);
     fillForm({ origin: s.origin, dest: s.dest, date, trip_type: 'oneway', cabin: s.cabin, passengers: s.passengers });
-    navigate('flights'); runSearch({ note });
+    navigate('flights'); setTimeout(keepFocus); runSearch({ note }); // the view switches on hashchange, after this click
   } });
   card.append(
     el('div', null,
-      el('div', { class: 's-route' }, s.origin, icon('arrow', 15, 2.4), s.dest, el('span', { class: 'res-meta', style: 'margin:0 0 0 4px;font-weight:600', text: `${airportCity(s.origin)} to ${airportCity(s.dest)}` })),
+      el('h2', { class: 's-route' }, s.origin, icon('arrow', 15, 2.4), el('span', { class: 'sr', text: ' to ' }), s.dest, el('span', { class: 'res-meta', style: 'margin:0 0 0 4px;font-weight:600', text: `${airportCity(s.origin)} to ${airportCity(s.dest)}` })),
       savedWatch(s, single),
       el('div', { class: 's-meta' }, chips.map(c => (c.air ? el('span', { class: 'chip chip-air' }, airlineMark(s.airline, s.airline_logo, true), s.airline) : el('span', { class: 'chip', text: c })))),
       el('div', { class: 's-target' }, single ? 'Alert when this flight is ' : 'Alert when the price is ', el('b', { text: `${money(s.max_price, 'USD')} or less` }), ' per traveler (USD)')),
@@ -1386,7 +1444,7 @@ function savedCard(s, hist) {
 
 /* ============================== admin ============================== */
 function adminTabs() {
-  const mk = (key, label) => el('button', { type: 'button', class: 'tab', role: 'tab', 'aria-pressed': String(S.admin.tab === key), onclick: () => { S.admin.tab = key; loadAdmin(); } }, label);
+  const mk = (key, label) => el('button', { type: 'button', class: 'tab', 'aria-pressed': String(S.admin.tab === key), onclick: () => { S.admin.tab = key; loadAdmin(); $('.atabs [aria-pressed="true"]').focus(); } }, label);
   return el('div', { class: 'atabs', role: 'group', 'aria-label': 'Admin sections' }, mk('reports', 'Reports'), mk('flights', 'Flights & price records'));
 }
 async function loadAdmin() {
@@ -1405,18 +1463,19 @@ const flightCell = r => el('td', null, el('div', { class: 'cell-air' }, airlineM
 async function adminReports() {
   const d = await api('/api/admin/reports' + (S.admin.status === 'all' ? '' : `?status=${S.admin.status}`));
   const rows = d.reports || [];
-  const sel = el('select', { class: 'sel', 'aria-label': 'Filter by status', onchange: () => { S.admin.status = sel.value; loadAdmin(); } },
+  const refocus = async () => { await loadAdmin(); const s = $('#adminPane select'); if (s) s.focus(); }; // the pane is rebuilt
+  const sel = el('select', { class: 'sel', 'aria-label': 'Filter by status', onchange: () => { S.admin.status = sel.value; refocus(); } },
     ['open', 'dismissed', 'removed', 'all'].map(v => el('option', { value: v, text: v[0].toUpperCase() + v.slice(1), selected: S.admin.status === v })));
   const act = async (r, action, btn) => {
     btn.disabled = true;
-    try { await api(`/api/admin/reports/${r.report_id}`, { method: 'POST', body: { action } }); toast(action === 'remove' ? 'Listing removed from search results.' : 'Report dismissed.'); loadAdmin(); }
+    try { await api(`/api/admin/reports/${r.report_id}`, { method: 'POST', body: { action } }); toast(action === 'remove' ? 'Listing removed from search results.' : 'Report dismissed.'); refocus(); }
     catch (e) { btn.disabled = false; toast(e.message, { kind: 'bad' }); }
   };
   const table = rows.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'tbl' },
     el('thead', null, el('tr', null, ['Report', 'Flight', 'Reporter', 'Reason', 'Reported', 'Status', 'Actions'].map(h => el('th', { scope: 'col', text: h })))),
     el('tbody', null, rows.map(r => {
-      const dis = el('button', { type: 'button', class: 'btn btn-outline btn-sm', text: 'Dismiss', onclick: () => act(r, 'dismiss', dis) });
-      const rem = el('button', { type: 'button', class: 'btn btn-danger btn-sm', text: 'Remove listing', onclick: () => act(r, 'remove', rem) });
+      const dis = el('button', { type: 'button', class: 'btn btn-outline btn-sm', text: 'Dismiss', 'aria-label': `Dismiss report #${r.report_id}`, onclick: () => act(r, 'dismiss', dis) });
+      const rem = el('button', { type: 'button', class: 'btn btn-danger btn-sm', text: 'Remove listing', 'aria-label': `Remove listing, report #${r.report_id}`, onclick: () => act(r, 'remove', rem) });
       return el('tr', null, el('td', { text: `#${r.report_id}` }), flightCell(r), el('td', { text: r.reporter || '-' }), el('td', { text: r.reason || 'No reason given' }),
         el('td', { text: fmtLocalTs(r.ts) }), el('td', null, el('span', { class: `pill ${r.status}`, text: r.status }), r.hidden ? el('div', { class: 'sub-line', text: 'Listing hidden' }) : null),
         el('td', null, r.status === 'open' ? el('div', { class: 'acts' }, dis, rem) : '-'));
@@ -1437,17 +1496,17 @@ async function adminFlights() {
   };
   const adminFlightRow = r => {
     const tr = el('tr'), ex = el('tr', { class: 'expand', hidden: true });
-    const rec = el('button', { type: 'button', class: 'btn btn-outline btn-sm', 'aria-expanded': 'false', text: 'Price records', onclick: () => {
+    const rec = el('button', { type: 'button', class: 'btn btn-outline btn-sm', 'aria-expanded': 'false', text: 'Price records', 'aria-label': `Price records, ${r.airline} ${r.flight_num}`, onclick: () => {
       ex.hidden = !ex.hidden; rec.setAttribute('aria-expanded', String(!ex.hidden));
       if (!ex.hidden && !ex.dataset.l) { ex.dataset.l = '1'; loadRecords(r, ex.firstChild, () => { r.records = Math.max(0, r.records - 1); recN.textContent = r.records; }); }
     } });
-    const hide = el('button', { type: 'button', class: 'btn ' + (r.hidden ? 'btn-outline' : 'btn-danger') + ' btn-sm', text: r.hidden ? 'Unhide' : 'Hide flight', onclick: async () => {
+    const hide = el('button', { type: 'button', class: 'btn ' + (r.hidden ? 'btn-outline' : 'btn-danger') + ' btn-sm', 'data-hide': r.flight_id, text: r.hidden ? 'Unhide' : 'Hide flight', 'aria-label': `${r.hidden ? 'Unhide' : 'Hide flight'}, ${r.airline} ${r.flight_num}`, onclick: async () => {
       hide.disabled = true;
       try {
         if (r.hidden) await api(`/api/admin/flights/${r.flight_id}`, { method: 'PATCH', body: { hidden: 0 } });
         else await api(`/api/admin/flights/${r.flight_id}`, { method: 'DELETE' });
-        r.hidden = r.hidden ? 0 : 1; paint(); toast(r.hidden ? 'Flight hidden from search results.' : 'Flight is visible again.');
-      } catch (e) { hide.disabled = false; toast(e.message, { kind: 'bad' }); }
+        r.hidden = r.hidden ? 0 : 1; paint(); const again = $(`[data-hide="${r.flight_id}"]`, tbody); if (again) again.focus(); toast(r.hidden ? 'Flight hidden from search results.' : 'Flight is visible again.');
+      } catch (e) { hide.disabled = false; hide.focus(); toast(e.message, { kind: 'bad' }); }
     } });
     const recN = el('span', { text: String(r.records) });
     tr.append(flightCell(r), el('td', { text: `${r.origin} to ${r.dest}` }), el('td', { text: stopsText(r.stops) }),
@@ -1506,7 +1565,7 @@ function openEditFlight(r, onSaved) {
       onSaved();
     } catch (er) {
       if (er.status === 401) { closeModal(true); return needLogin(loadAdmin); }
-      go.disabled = false; go.replaceChildren('Save changes'); msg.textContent = er.message; msg.hidden = false;
+      idle(go, 'Save changes'); msg.textContent = er.message; msg.hidden = false;
     }
   } },
   el('div', { class: 'row-2' }, labeled('Airline', f.airline), labeled('Stops', f.stops)),
@@ -1531,10 +1590,14 @@ async function loadRecords(r, cell, onDeleted) {
       let armed = false, timer;
       const arm = on => { armed = on; b.textContent = on ? 'Confirm delete' : 'Delete'; b.setAttribute('aria-label', `${b.textContent} price record ${p.rec_id}`); };
       const b = el('button', { type: 'button', class: 'btn btn-danger btn-sm', text: 'Delete', 'aria-label': `Delete price record ${p.rec_id}`, onclick: async () => {
-        if (!armed) { arm(true); timer = setTimeout(() => arm(false), 4000); return; }
+        if (!armed) { arm(true); announce('Press again to confirm delete.'); timer = setTimeout(() => arm(false), 4000); return; }
         clearTimeout(timer); b.disabled = true;
-        try { await api(`/api/admin/price-records/${p.rec_id}`, { method: 'DELETE' }); li.remove(); onDeleted(); toast('Price record deleted.'); }
-        catch (e) { b.disabled = false; arm(false); toast(e.message, { kind: 'bad' }); }
+        try {
+          await api(`/api/admin/price-records/${p.rec_id}`, { method: 'DELETE' });
+          const near = li.nextElementSibling || li.previousElementSibling;
+          li.remove(); onDeleted(); toast('Price record deleted.');
+          const next = near ? $('button', near) : $('[aria-expanded]', cell.parentNode.previousElementSibling); if (next) next.focus();
+        } catch (e) { b.disabled = false; b.focus(); arm(false); toast(e.message, { kind: 'bad' }); }
       } });
       li.append(el('span', { text: fmtLocalDateTime(p.ts) }), el('b', { text: money(p.price, 'USD') }), el('span', { text: p.website || '' }), b);
       ul.append(li);
@@ -1564,6 +1627,7 @@ async function init() {
   prefetchAirports();
   $$('.nav-link').forEach(b => b.addEventListener('click', () => navigate(b.dataset.view)));
   $('#logo').addEventListener('click', e => { e.preventDefault(); navigate('flights'); });
+  $('.skip').addEventListener('click', e => { e.preventDefault(); $('#main').focus(); }); // "#main" would route to Flights
   $('#authBtn').addEventListener('click', () => (S.user ? logout() : openAuth('signin', { reason: 'nav' })));
   window.addEventListener('hashchange', route);
 

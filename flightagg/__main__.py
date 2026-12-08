@@ -1,5 +1,6 @@
 """python -m flightagg [--port N] [--refresh-minutes N] [--db PATH]
-python -m flightagg search ORIGIN DEST YYYY-MM-DD [--cabin economy] [--passengers N] [--db PATH]"""
+python -m flightagg search ORIGIN DEST YYYY-MM-DD [--cabin economy] [--passengers N] [--db PATH]
+python -m flightagg refresh [--db PATH]"""
 import argparse
 import logging
 import os
@@ -88,6 +89,30 @@ def search(argv, out=None, env=None):
     return 0 if any(s["ok"] for s in status) else 1
 
 
+def refresh(argv):
+    """One background check of the tracked searches, then exit (for a scheduler while the web app is closed)."""
+    from .db import init_db
+    from .mailer import Mailer
+    from .sources import enabled_sources
+
+    ap = argparse.ArgumentParser(prog="flightagg refresh")
+    ap.add_argument("--db", default="flights.db")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO)
+    if not os.path.exists(a.db):  # a task started in the wrong folder must not quietly make an empty database
+        print(f"error: no database at {os.path.abspath(a.db)} (start this in the folder the app runs in)")
+        return 1
+    init_db(a.db)
+    sources = enabled_sources(os.environ, a.db)
+    if not sources:
+        print("no sources enabled (set SERPAPI_KEY or FLIGHTAGG_SOURCES=demo)")
+        return 1
+    base = os.environ.get("BASE_URL") or "http://127.0.0.1:5000"
+    sent = Refresher(a.db, sources, Mailer(), base).run_once()
+    print(f"refresh done: {sent} alert(s) sent")
+    return 0
+
+
 def load_dotenv(path=".env"):
     """Tiny KEY=value loader so you don't have to export vars every session. Real env vars win."""
     try:
@@ -106,6 +131,8 @@ def main(argv=None):
     load_dotenv()
     if argv and argv[0] == "search":
         return search(argv[1:])
+    if argv and argv[0] == "refresh":
+        return refresh(argv[1:])
     serve(argv)
 
 

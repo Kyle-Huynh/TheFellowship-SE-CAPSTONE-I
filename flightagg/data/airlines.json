@@ -223,6 +223,7 @@
 "aka": [
 "Frontier"
 ],
+"deeplink": "https://booking.flyfrontier.com/Flight/InternalSelect?o1={origin}&d1={dest}&dd1={date}&ADT={passengers}&mon=true",
 "name": "Frontier Airlines",
 "url": "https://www.flyfrontier.com"
 },
@@ -473,7 +474,7 @@
 "Spirit"
 ],
 "name": "Spirit Airlines",
-"url": "https://www.spirit.com"
+"url": ""
 },
 "NX": {
 "name": "Air Macau",
